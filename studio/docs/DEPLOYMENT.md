@@ -23,7 +23,7 @@ docker compose exec app npm run migrate
 docker compose logs --tail=100 app worker proxy
 ```
 
-Migration is idempotent and runs at process startup. Set REGISTRATION_OPEN=true temporarily for initial account creation when appropriate, then close it. Optional SMTP_URL and MAIL_FROM enable verification/reset emails; their credentials never reach published websites. The app's unprivileged container user must own `/data`. Never scale the worker beyond one replica with the current crash-requeue protocol.
+Migration is idempotent and runs at process startup. Configure the sole X-Center ID provider before enabling connected workspaces. REGISTRATION_OPEN controls new workspace enrollment. Review the [migration and rollback steps](features/XCENTER_ID.md) before upgrading an existing deployment. The app's unprivileged container user must own `/data`. Never scale the worker beyond one replica with the current crash-requeue protocol.
 
 ## Production release procedure
 

@@ -20,7 +20,7 @@
 | SEO | Site/page descriptions, canonical base, Open Graph, indexability, robots, sitemap | Social-preview image cropping and more structured-data controls |
 | Contact | Validated rate-limited self-hosted form, private inbox, explicit static-export fallback | SMTP visitor-message delivery/custom fields |
 | Analytics | Opt-in measured page-request aggregates, no raw IP/cookies | A complete analytics dashboard and richer privacy-safe metrics |
-| Auth | Email/password, sessions/revocation, optional SMTP verification/reset, passkey server/browser flows | Physical authenticator and actual mail-server validation |
+| Auth | Sole X-Center ID sign-in, mapped workspace ownership, application sessions and revocation | Verify real provider consent, passkeys and external security keys |
 | Privacy | Account/project export, confirmed account/site deletion, unpublish, domain removal | Physical artifact garbage collection and automated backup policy |
 | Developer | Triple-tap expiring options, redacted diagnostics, Ideas import/export, status history, offline queue and conflict-preserving sync, changelog | Automatic repository sync, screenshot attachments, complete developer commit view |
 | PWA | Manifest/icons, production shell precache, offline local editing, waiting-worker update prompt | Actual mobile/desktop installation and full update-transition validation |

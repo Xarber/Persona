@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import sharp from 'sharp';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { seedSession } from '../session-fixture';
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     if (window === window.top) localStorage.setItem('persona-app-opened', 'true');
@@ -136,14 +139,32 @@ test('local workspace: visual editing, undo/redo, responsive styles, recovery an
 test('connected workspace: image upload, keyboard reorder, publish, public form and rollback', async ({
   page,
   context,
-}) => {
-  const email = `browser-${Date.now()}@example.test`;
+}, testInfo) => {
+  const db = new DatabaseSync('.data/e2e/persona.sqlite');
+  try {
+    const { cookie } = await seedSession(
+      {
+        async run(sql, params = []) {
+          db.prepare(sql).run(...(params as string[]));
+        },
+        async query<T>(sql: string, params: unknown[] = []) {
+          return db.prepare(sql).all(...(params as string[])) as T[];
+        },
+      },
+      `browser-${randomUUID()}@example.test`,
+      { managed: true },
+    );
+    await context.addCookies([
+      {
+        name: 'persona_session',
+        value: cookie.slice('persona_session='.length),
+        url: 'http://localhost:3200',
+      },
+    ]);
+  } finally {
+    db.close();
+  }
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign in / create account', exact: true }).click();
-  await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Email address').fill(email);
-  await page.getByLabel(/^Password/).fill('browser-only-test-password');
-  await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(page.locator('.header-status')).toContainText('Connected workspace');
   await createLocal(page, 'Connected browser portfolio');
   const canvas = page.frameLocator('iframe[title="Portfolio canvas"]');
@@ -210,7 +231,7 @@ test('connected workspace: image upload, keyboard reorder, publish, public form 
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await canvas.locator('.n-hero h1').scrollIntoViewIfNeeded();
   await expect(page.locator('.toast')).toHaveCount(0, { timeout: 6000 });
-  await page.screenshot({ path: 'docs/reports/editor-desktop.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('editor-desktop.png'), fullPage: true });
 });
 test('developer ideas persist, safe import, developer access expires after inactivity and tab changes', async ({
   page,
@@ -291,36 +312,45 @@ test.describe('compact touch editor', () => {
     await page.reload();
     await expect(heading).toHaveCSS('font-size', '30px');
   });
+
+  test('edits a navigation label, checks the mobile menu and keeps it after reload', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await createLocal(page, 'Touch navigation labels');
+    await page
+      .getByRole('navigation', { name: 'Editor panels' })
+      .getByRole('button', { name: 'Structure' })
+      .tap();
+    await page.getByRole('button', { name: 'Pages', exact: true }).tap();
+    await page.getByRole('button', { name: 'Page settings', exact: true }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Page settings' });
+    await dialog.getByLabel('Navigation label').fill('Start here');
+    await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
+    await page
+      .getByRole('navigation', { name: 'Editor panels' })
+      .getByRole('button', { name: 'Canvas' })
+      .tap();
+    await page.getByRole('button', { name: 'mobile preview', exact: true }).tap();
+    const canvas = page.frameLocator('[title="Portfolio canvas"]');
+    await expect(canvas.locator('.mobile-nav [aria-current=page]')).toHaveText('Start here');
+    await saved(page);
+    await page.reload();
+    await expect(canvas.locator('.desktop-nav [aria-current=page]')).toHaveText('Start here');
+  });
 });
 
-test('passkey registration and sign-in with a virtual authenticator', async ({ page, context }) => {
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+test('shows only X-Center ID sign-in and retains account-free editing when it is unavailable', async ({
+  page,
+}) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign in / create account', exact: true }).click();
-  await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Email address').fill(`passkey-${Date.now()}@example.test`);
-  await page.getByLabel(/^Password/).fill('passkey-browser-test-password');
-  await page.getByRole('button', { name: 'Create account', exact: true }).click();
-  await expect(page.locator('.header-status')).toContainText('Connected workspace');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Add passkey', exact: true }).click();
-  await expect(page.getByText('Passkey added.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign in / create account', exact: true }).click();
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.locator('.header-status')).toContainText('Connected workspace');
-  await cdp.detach();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('input')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Sign in with X-Center ID' }).click();
+  await expect(dialog.getByText(/sign-in is unavailable/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await createLocal(page, 'Account-free portfolio');
 });
 
 test('page order updates navigation, supports undo and survives reopening', async ({ page }) => {

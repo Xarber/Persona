@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { createXCenterOIDC, type LoginTransaction, type Tokens } from '@xcenter-id/server';
 import { createUserClient, XCenterError } from '@xcenter-id/client';
 import { z } from 'zod';
-import { auth, newSession, tokenHash, type AuthRequest } from './auth';
-import { query, run } from './db';
+import { auth, cookieToken, newSession, tokenHash, type AuthRequest } from './auth';
+import { query, run, transaction, type Db } from './db';
 import { ApiError, ownSite, type SiteRow } from './app';
 import { parseDocument } from '../shared/schema';
 import { staticArchive } from './publisher';
@@ -21,6 +21,16 @@ const revision = z.int().nonnegative();
 const timeout = () => ({ signal: AbortSignal.timeout(20_000) });
 const issuer = 'https://id.xcenter.it';
 const recentSignIn = () => new Date(Date.now() - 15 * 60_000).toISOString();
+
+export async function hasRecentXCenterSession(db: Db, req: AuthRequest) {
+  const stamp = new Date().toISOString();
+  const [session] = await db.query(
+    `SELECT sessions.id FROM sessions JOIN xcenter_sessions ON sessions.id=xcenter_sessions.id
+     WHERE sessions.id=? AND sessions.user_id=? AND sessions.created_at>=? AND sessions.expires_at>?`,
+    [req.sessionId, req.userId, recentSignIn(), stamp],
+  );
+  return Boolean(session);
+}
 
 type Grant = { accessToken: string; expiresAt: number; scopes: string[] };
 type Flow = { login: LoginTransaction; link?: { sessionId: string; userId: string } };
@@ -101,16 +111,24 @@ export function installXCenter(
     if (!connected) throw new ApiError(409, 'Connect X-Center ID in Settings first.');
     const grant = unseal(connected.grant, userId);
     if (grant.expiresAt <= Date.now())
-      throw new ApiError(401, 'Reconnect X-Center ID in Settings to renew access.');
+      throw new ApiError(401, 'Sign in again with X-Center ID to renew access.');
     if (!grant.scopes.includes(scope))
-      throw new ApiError(403, 'Reconnect X-Center ID and allow the requested access.');
+      throw new ApiError(403, 'Sign in again with X-Center ID and allow the requested access.');
     return createUserClient({ clientId: clientId!, getAccessToken: () => grant.accessToken });
   }
 
   app.get('/api/xcenter/config', (_req, res) =>
     res.json({ enabled, clientId: enabled ? clientId : null }),
   );
-  if (!enabled) return;
+  if (!enabled) {
+    app.post('/api/xcenter/sign-in', () => {
+      throw new ApiError(
+        503,
+        'X-Center ID sign-in is unavailable. Local projects are still available.',
+      );
+    });
+    return;
+  }
 
   app.get('/api/xcenter/account', auth, async (req, res) => {
     const current = await link((req as Request & { userId: string }).userId);
@@ -130,22 +148,22 @@ export function installXCenter(
     res.cookie(cookieName, handle, { ...flowCookie, maxAge: 10 * 60_000 });
     res.json({ url: url.href });
   }
-  async function requireRecentSignIn(req: AuthRequest) {
-    const [session] = await query(
-      'SELECT id FROM sessions WHERE id=? AND user_id=? AND created_at>=?',
-      [req.sessionId, req.userId, recentSignIn()],
-    );
-    if (!session)
-      throw new ApiError(
-        403,
-        'Sign in to Persona again before changing your X-Center ID connection.',
-      );
-  }
   app.post('/api/xcenter/link', flowLimits, auth, async (req: AuthRequest, res) => {
-    await requireRecentSignIn(req);
+    if (await link(req.userId!))
+      throw new ApiError(409, 'This workspace already uses X-Center ID.');
     await start(res, { userId: req.userId!, sessionId: req.sessionId! });
   });
-  app.post('/api/xcenter/sign-in', flowLimits, (_req, res) => start(res));
+  app.post('/api/xcenter/sign-in', flowLimits, async (req, res) => {
+    const token = cookieToken(req);
+    if (token) {
+      const [current] = await query('SELECT id FROM sessions WHERE id=? AND expires_at>?', [
+        tokenHash(token),
+        new Date().toISOString(),
+      ]);
+      if (current) throw new ApiError(409, 'You are already signed in. Open Account Settings.');
+    }
+    await start(res);
+  });
   app.get(callbackPath, flowLimits, async (req, res) => {
     res.set('Referrer-Policy', 'no-referrer');
     res.clearCookie(cookieName, flowCookie);
@@ -163,49 +181,67 @@ export function installXCenter(
       const { identity, tokens } = await (await oidc()).complete(callbackURL, flow.login);
       const grant = grantFromTokens(tokens);
       const name = (identity.name || identity.preferred_username || 'X-Center ID').slice(0, 100);
-      if (flow.link) {
-        const [saved] = await query<{ subject: string }>(
-          `INSERT INTO xcenter_links (user_id,issuer,subject,display_name,grant)
-           SELECT user_id,?,?,?,? FROM sessions WHERE id=? AND user_id=? AND expires_at>?
-           ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name,grant=excluded.grant
-           WHERE xcenter_links.issuer=excluded.issuer AND xcenter_links.subject=excluded.subject
-           RETURNING subject`,
-          [
-            issuer,
-            identity.sub,
-            name,
-            seal(grant, flow.link.userId),
-            flow.link.sessionId,
-            flow.link.userId,
-            new Date().toISOString(),
-          ],
-        );
-        if (!saved) throw new Error('Account link did not complete.');
-      } else {
-        const [linked] = await query<Pick<Link, 'user_id'>>(
+      const result = await transaction(async (db) => {
+        const [linked] = await db.query<Pick<Link, 'user_id'>>(
           'SELECT user_id FROM xcenter_links WHERE issuer=? AND subject=?',
           [issuer, identity.sub],
         );
-        if (!linked) throw new Error('Sign in to Persona and link this account first.');
-        await run(
-          'UPDATE xcenter_links SET display_name=?,grant=? WHERE user_id=? AND issuer=? AND subject=?',
-          [name, seal(grant, linked.user_id), linked.user_id, issuer, identity.sub],
+        if (flow.link) {
+          if (linked) throw new Error('This X-Center ID already owns a workspace.');
+          const { userId, sessionId } = flow.link;
+          const [saved] = await db.query(
+            `INSERT INTO xcenter_links (user_id,issuer,subject,display_name,grant)
+             SELECT user_id,?,?,?,? FROM sessions WHERE id=? AND user_id=? AND expires_at>?
+             ON CONFLICT DO NOTHING RETURNING user_id`,
+            [
+              issuer,
+              identity.sub,
+              name,
+              seal(grant, userId),
+              sessionId,
+              userId,
+              new Date().toISOString(),
+            ],
+          );
+          if (!saved) throw new Error('Workspace migration did not complete.');
+          await db.run('DELETE FROM sessions WHERE user_id=?', [userId]);
+          return { userId };
+        }
+        if (linked) {
+          await db.run('UPDATE xcenter_links SET display_name=?,grant=? WHERE user_id=?', [
+            name,
+            seal(grant, linked.user_id),
+            linked.user_id,
+          ]);
+          return { userId: linked.user_id };
+        }
+        // While any legacy workspace is unresolved, an unknown subject might be its owner.
+        const [legacy] = await db.query(
+          'SELECT users.id FROM users LEFT JOIN xcenter_links ON users.id=xcenter_links.user_id WHERE xcenter_links.user_id IS NULL LIMIT 1',
         );
-        await newSession(linked.user_id, req, res, grant.expiresAt - Date.now());
-      }
+        if (legacy) return { status: 'migration-needed' } as const;
+        if (process.env.REGISTRATION_OPEN === 'false') return { status: 'closed' } as const;
+        const userId = randomUUID();
+        // Retain the old non-null columns for rollback and existing foreign keys.
+        await db.run('INSERT INTO users(id,email,password,created_at) VALUES(?,?,?,?)', [
+          userId,
+          `xcenter:${userId}`,
+          '!',
+          new Date().toISOString(),
+        ]);
+        await db.run(
+          'INSERT INTO xcenter_links(user_id,issuer,subject,display_name,grant) VALUES(?,?,?,?,?)',
+          [userId, issuer, identity.sub, name, seal(grant, userId)],
+        );
+        return { userId };
+      });
+      if (!result.userId) return res.redirect(303, `/?xcenter=${result.status}`);
+      await newSession(result.userId, req, res, grant.expiresAt - Date.now());
       res.redirect(303, '/?xcenter=connected');
     } catch {
       res.redirect(303, '/?xcenter=failed');
     }
   });
-  app.delete('/api/xcenter/account', auth, async (req: AuthRequest, res) => {
-    await requireRecentSignIn(req);
-    await run('DELETE FROM xcenter_links WHERE user_id=?', [
-      (req as Request & { userId: string }).userId,
-    ]);
-    res.json({ ok: true });
-  });
-
   const owner = (req: Request) => (req as Request & { userId: string }).userId;
   app.get('/api/xcenter/settings', auth, async (req, res) => {
     const user = await userClient(owner(req), 'app_data');

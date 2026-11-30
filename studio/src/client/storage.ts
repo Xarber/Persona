@@ -59,7 +59,8 @@ export async function api<T = unknown>(url: string, method = 'GET', body?: unkno
 }
 export interface User {
   id: string;
-  email: string;
+  email?: string | null;
+  name?: string | null;
 }
 export class Workspace {
   constructor(public user: User | null) {}

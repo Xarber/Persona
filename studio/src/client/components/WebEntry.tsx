@@ -9,8 +9,7 @@ type View = 'landing' | 'app';
 function initialView(): View {
   if (location.pathname === '/about' || location.pathname === '/about/') return 'landing';
   if (/^#(?:features|install|privacy|main)$/.test(location.hash)) return 'landing';
-  if (/^#(?:site\/|verify\/|reset\/|app$)/.test(location.hash) || location.pathname !== '/')
-    return 'app';
+  if (/^#(?:site\/|app$)/.test(location.hash) || location.pathname !== '/') return 'app';
   if (history.state?.personaView) return history.state.personaView;
   try {
     return preferences.getItem(preference) === 'true' ? 'app' : 'landing';

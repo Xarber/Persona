@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import JSZip from 'jszip';
+import { seedSession } from './session-fixture';
 
 const provider = vi.hoisted(() => ({
   complete: vi.fn(),
@@ -56,21 +57,29 @@ afterAll(async () => {
   await rm(temp, { recursive: true, force: true });
 });
 
-const cookie = (response: request.Response) =>
-  String(response.headers['set-cookie'][0]).split(';')[0];
-async function register(name: string) {
-  return cookie(
-    await request(app)
-      .post('/api/auth/register')
-      .set(csrf)
-      .send({ email: `${name}@example.test`, password: 'isolated-test-password' })
-      .expect(201),
-  );
-}
+const cookie = (response: request.Response, prefix = 'persona_xcenter_flow=') =>
+  (response.headers['set-cookie'] as unknown as string[])
+    .find((value) => value.startsWith(prefix))!
+    .split(';')[0];
+const finish = (flow: string) =>
+  request(app)
+    .get(callback + '?code=example&state=test-state')
+    .set('Cookie', flow)
+    .expect(303);
+const begin = async () =>
+  cookie(await request(app).post('/api/xcenter/sign-in').set(csrf).expect(200));
+const counts = () => db.query<{ id: string }>('SELECT id FROM users');
 
-it('binds the callback to the initiating account, blocks replay and signs in an explicitly linked subject', async () => {
-  const owner = await register('persona-owner');
-  const other = await register('persona-other');
+it('migrates a legacy workspace in place and prevents new identities until migration is complete', async () => {
+  const owner = await seedSession(db, 'persona-owner@example.test');
+  const portfolio = (
+    await request(app)
+      .post('/api/websites')
+      .set(csrf)
+      .set('Cookie', owner.cookie)
+      .send({ name: 'Existing portfolio', template: 'minimal' })
+      .expect(201)
+  ).body;
   provider.complete.mockResolvedValue({
     identity: { sub: 'test-subject', name: 'Studio owner' },
     tokens: {
@@ -79,51 +88,41 @@ it('binds the callback to the initiating account, blocks replay and signs in an 
       scope: 'openid app_data files_write',
     },
   });
+  expect((await finish(await begin())).headers.location).toBe('/?xcenter=migration-needed');
+  expect(await counts()).toHaveLength(1);
   await request(app).post('/api/xcenter/link').set(csrf).expect(401);
-  await request(app).post('/api/xcenter/link').set('Cookie', owner).expect(403);
+  await request(app).post('/api/xcenter/link').set('Cookie', owner.cookie).expect(403);
   const flow = cookie(
-    await request(app).post('/api/xcenter/link').set(csrf).set('Cookie', owner).expect(200),
+    await request(app).post('/api/xcenter/link').set(csrf).set('Cookie', owner.cookie).expect(200),
   );
-
   await request(app)
     .get(callback)
-    .set('Cookie', other)
+    .set('Cookie', owner.cookie)
     .expect(303)
     .expect('Location', '/?xcenter=failed');
-  expect(provider.complete).not.toHaveBeenCalled();
-  await request(app)
-    .get(callback + '?code=example&state=test-state')
-    .set('Cookie', flow)
-    .expect(303)
-    .expect('Location', '/?xcenter=connected');
-  await request(app)
-    .get(callback + '?code=example&state=test-state')
-    .set('Cookie', flow)
-    .expect(303)
-    .expect('Location', '/?xcenter=failed');
-  expect(provider.complete).toHaveBeenCalledOnce();
+  const migrated = await finish(flow);
+  expect(migrated.headers.location).toBe('/?xcenter=connected');
+  expect((await finish(flow)).headers.location).toBe('/?xcenter=failed');
+  await request(app).get('/api/auth/me').set('Cookie', owner.cookie).expect(401);
   expect(
     String((await db.query<{ grant: string }>('SELECT grant FROM xcenter_links'))[0].grant),
   ).not.toContain('fixture-provider-token');
-  await request(app).get('/api/xcenter/account').set('Cookie', other).expect(200, { name: null });
 
-  const signIn = cookie(await request(app).post('/api/xcenter/sign-in').set(csrf).expect(200));
-  const signedIn = await request(app)
-    .get(callback + '?code=example&state=test-state')
-    .set('Cookie', signIn)
-    .expect(303)
-    .expect('Location', '/?xcenter=connected');
-  const session = (signedIn.headers['set-cookie'] as unknown as string[])
-    .find((value) => value.startsWith('persona_session='))!
-    .split(';')[0];
+  const signedIn = await finish(await begin());
+  expect(signedIn.headers.location).toBe('/?xcenter=connected');
+  const session = cookie(signedIn, 'persona_session=');
   const me = await request(app).get('/api/auth/me').set('Cookie', session).expect(200);
-  expect(me.body.email).toBe('persona-owner@example.test');
+  expect(me.body).toEqual({ id: owner.userId, email: null, name: 'Studio owner' });
+  await request(app).get(`/api/websites/${portfolio.id}`).set('Cookie', session).expect(200);
+  expect(await counts()).toHaveLength(1);
+  await request(app).post('/api/xcenter/link').set(csrf).set('Cookie', session).expect(409);
+  await request(app).delete('/api/xcenter/account').set(csrf).set('Cookie', session).expect(404);
 
   provider.put.mockResolvedValue({ revision: 3 });
   await request(app)
     .put('/api/xcenter/settings')
     .set(csrf)
-    .set('Cookie', owner)
+    .set('Cookie', session)
     .send({ revision: 2, settings: { appearance: 'dark', autoUpdate: false } })
     .expect(200);
   expect(provider.put).toHaveBeenCalledWith(
@@ -133,16 +132,10 @@ it('binds the callback to the initiating account, blocks replay and signs in an 
     expect.objectContaining({ revision: 2 }),
   );
 
-  const { body: portfolio } = await request(app)
-    .post('/api/websites')
-    .set(csrf)
-    .set('Cookie', owner)
-    .send({ name: 'Test portfolio', template: 'minimal' })
-    .expect(201);
   await request(app)
     .put(`/api/xcenter/portfolios/${portfolio.id}`)
     .set(csrf)
-    .set('Cookie', owner)
+    .set('Cookie', session)
     .send({ revision: 0 })
     .expect(200);
   expect(provider.put).toHaveBeenCalledWith(
@@ -155,12 +148,25 @@ it('binds the callback to the initiating account, blocks replay and signs in an 
   await request(app)
     .post(`/api/xcenter/exports/${portfolio.id}`)
     .set(csrf)
-    .set('Cookie', owner)
+    .set('Cookie', session)
     .send({ format: 'project' })
     .expect(200, { id: 'fixture-file' });
   const [file] = provider.upload.mock.calls[0];
   const zip = await JSZip.loadAsync(Buffer.from(file.content, 'base64'));
   expect(zip.file('persona.json')).toBeTruthy();
-  await request(app).delete('/api/xcenter/account').set(csrf).set('Cookie', owner).expect(200);
-  await request(app).get('/api/xcenter/settings').set('Cookie', owner).expect(409);
+});
+
+it('provisions once by provider subject and keeps equal display names isolated', async () => {
+  const tokens = { access_token: 'fixture-token', expires_in: 900, scope: 'openid' };
+  async function signIn(sub: string) {
+    provider.complete.mockResolvedValue({ identity: { sub, name: 'Same name' }, tokens });
+    const response = await finish(await begin());
+    expect(response.headers.location).toBe('/?xcenter=connected');
+    const session = cookie(response, 'persona_session=');
+    return (await request(app).get('/api/auth/me').set('Cookie', session).expect(200)).body.id;
+  }
+  const a = await signIn('second-subject');
+  expect(await signIn('second-subject')).toBe(a);
+  expect(await signIn('third-subject')).not.toBe(a);
+  expect(await counts()).toHaveLength(3);
 });

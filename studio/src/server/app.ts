@@ -14,10 +14,9 @@ import sharp from 'sharp';
 import JSZip from 'jszip';
 import { query, run, transaction } from './db';
 import { checkUpdates } from './updates';
-import { installAuthExtras } from './auth-extras';
-import { installXCenter } from './xcenter';
+import { installXCenter, hasRecentXCenterSession } from './xcenter';
 import { XCenterError } from '@xcenter-id/client';
-import { auth, hashPassword, verifyPassword, newSession, type AuthRequest } from './auth';
+import { auth, type AuthRequest } from './auth';
 import {
   AssetAccessError,
   artifacts,
@@ -117,12 +116,6 @@ const packageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 40 * 1024 * 1024, files: 1 },
 });
-const authRate = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 40,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-});
 const now = () => new Date().toISOString();
 const audit = (userId: string, action: string, resource: string) =>
   run('INSERT INTO audit(id,user_id,action,resource,created_at) VALUES(?,?,?,?,?)', [
@@ -183,58 +176,17 @@ export function createApp() {
       });
     }),
   );
-  const credentials = z.object({
-    email: z
-      .email()
-      .max(254)
-      .transform((v) => v.toLowerCase()),
-    password: z.string().min(12).max(256),
-  });
-  app.post(
-    '/api/auth/register',
-    authRate,
-    endpoint(async (req, res) => {
-      requireThat(process.env.REGISTRATION_OPEN !== 'false', 403, 'Registration is closed.');
-      const { email, password } = credentials.parse(req.body);
-      const exists = await query('SELECT id FROM users WHERE email=?', [email]);
-      requireThat(!exists.length, 409, 'Unable to create account with these details.');
-      const userId = id();
-      await run('INSERT INTO users(id,email,password,created_at) VALUES(?,?,?,?)', [
-        userId,
-        email,
-        hashPassword(password),
-        now(),
-      ]);
-      await newSession(userId, req, res);
-      await audit(userId, 'account.created', userId);
-      res.status(201).json({ id: userId, email });
-    }),
-  );
-  app.post(
-    '/api/auth/login',
-    authRate,
-    endpoint(async (req, res) => {
-      const { email, password } = credentials.parse(req.body);
-      const [user] = await query<{ id: string; password: string }>(
-        'SELECT id,password FROM users WHERE email=?',
-        [email],
-      );
-      const valid = verifyPassword(
-        password,
-        user?.password || hashPassword('unused-placeholder-password'),
-      );
-      requireThat(user && valid, 401, 'Email or password is incorrect.');
-      await newSession(user.id, req, res);
-      res.json({ id: user.id, email });
-    }),
-  );
-  installAuthExtras(app);
   installXCenter(app, projectArchive);
   app.get(
     '/api/auth/me',
     auth,
     endpoint(async (req, res) => {
-      const [user] = await query('SELECT id,email,created_at FROM users WHERE id=?', [req.userId]);
+      const [user] = await query(
+        `SELECT users.id, CASE WHEN xcenter_links.user_id IS NULL THEN users.email END AS email,
+                xcenter_links.display_name AS name
+         FROM users LEFT JOIN xcenter_links ON users.id=xcenter_links.user_id WHERE users.id=?`,
+        [req.userId],
+      );
       res.json(user);
     }),
   );
@@ -269,9 +221,7 @@ export function createApp() {
       res.json({ ok: true });
     }),
   );
-  app.get('/api/config', (_req, res) =>
-    res.json({ publicOrigin: publicOrigin(), emailConfigured: !!process.env.SMTP_URL }),
-  );
+  app.get('/api/config', (_req, res) => res.json({ publicOrigin: publicOrigin() }));
   app.get('/api/templates', (_req, res) => res.json(templates));
   app.get(
     '/api/websites',
@@ -1017,17 +967,13 @@ export function createApp() {
     '/api/account',
     auth,
     endpoint(async (req, res) => {
-      const [u] = await query<{ email: string; password: string }>(
-        'SELECT email,password FROM users WHERE id=?',
-        [req.userId],
-      );
-      const input = z.object({ email: z.email(), password: z.string().max(256) }).parse(req.body);
-      requireThat(
-        u && u.email === input.email && verifyPassword(input.password, u.password),
-        403,
-        'Confirm your email and password.',
-      );
+      z.object({ confirmation: z.literal('DELETE') }).parse(req.body);
       await transaction(async (tx) => {
+        requireThat(
+          await hasRecentXCenterSession(tx, req),
+          403,
+          'Sign out and sign in again with X-Center ID before deleting your Persona workspace.',
+        );
         await tx.run('DELETE FROM auth_tokens WHERE user_id=?', [req.userId]);
         await tx.run('DELETE FROM users WHERE id=?', [req.userId]);
       });

@@ -7,14 +7,10 @@ Every private route verifies an HttpOnly session and row ownership. Every mutati
 | Method | Route | Contract |
 | --- | --- | --- |
 | GET | `/api/health`, `/api/config` | Version/commit/schema and non-secret public configuration |
-| POST | `/api/auth/register`, `/api/auth/login` | `{email,password}`; minimum 12-character password; sets host-only cookie |
-| GET | `/api/auth/me`, `/api/auth/sessions`, `/api/auth/status` | Account identity, own sessions, email/passkey state |
+| POST | `/api/xcenter/sign-in`, `/api/xcenter/link` | Start X-Center ID sign-in or migrate an active legacy session. Returns the provider URL. |
+| GET | `/api/account/callback` | Complete the browser-bound X-Center ID request and set a Persona session. |
+| GET | `/api/auth/me`, `/api/auth/sessions` | Workspace owner ID, display name and own sessions |
 | POST/DELETE | `/api/auth/logout`, `/api/auth/sessions/:id` | Revoke current/own session |
-| POST | `/api/auth/verification/request`, `/confirm` | SMTP-enabled request; confirm `{token}` |
-| POST | `/api/auth/password/request`, `/reset` | Request `{email}`; reset `{token,password}` and revoke sessions |
-| POST | `/api/auth/passkeys/register/options`, `/verify` | Authenticated WebAuthn registration; response plus one-use challenge ID |
-| POST | `/api/auth/passkeys/login/options`, `/verify` | Discoverable passkey authentication with origin/RP/counter checks |
-| DELETE | `/api/auth/passkeys/:id` | Remove own credential |
 | GET/POST | `/api/websites` | List own sites; create `{name,template,person?,document?}` |
 | GET/PATCH/DELETE | `/api/websites/:id` | PATCH `{version,document?,archived?}`; DELETE `{confirm: exactName}` |
 | GET | `/api/websites/:id/revisions`, `/:revision` | Revision list or validated document |
@@ -34,7 +30,7 @@ Every private route verifies an HttpOnly session and row ownership. Every mutati
 | GET/PUT | `/api/ideas` | List / merge versioned Ideas package, preserve conflicts |
 | PATCH/DELETE | `/api/ideas/:id` | PATCH `{idea,baseUpdatedAt}` with optimistic conflict detection / own removal |
 | GET | `/api/updates` | Configured GitHub release metadata without client tokens |
-| GET/DELETE | `/api/account/export`, `/api/account` | ZIP export / confirmed `{email,password}` account deletion |
+| GET/DELETE | `/api/account/export`, `/api/account` | ZIP export / recent X-Center sign-in and `{confirmation:"DELETE"}` for Persona workspace deletion |
 
 Public listener: `POST /forms/:site` accepts name/email/message plus empty honeypot `website`; it requires an active published contact component and is rate-limited. `GET /_tls/allow?domain=...` answers 200/403 for Caddy. `GET /sites/:site/...` or verified domain root serves immutable static output only.
 

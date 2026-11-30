@@ -47,15 +47,6 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
   useEffect(() => {
     if (!config || !card.current) return;
     card.current.profile = name ? { name, username: '' } : null;
-    card.current.signIn = async () => {
-      const { url } = await api<{ url: string }>('/xcenter/link', 'POST');
-      location.assign(url);
-    };
-    card.current.signOut = async () => {
-      if (!confirm('Disconnect X-Center ID from Persona on this account?')) return;
-      await api('/xcenter/account', 'DELETE');
-      setName(null);
-    };
   }, [config, name]);
 
   async function perform(action: () => Promise<string>) {
@@ -72,7 +63,34 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
   if (!config) return null;
   return (
     <section aria-label="X-Center ID">
-      {createElement('xcenter-account-overview', { ref: card, 'client-id': config.clientId })}
+      {name ? (
+        createElement('xcenter-account-overview', { ref: card, 'client-id': config.clientId })
+      ) : (
+        <div className="setting-row">
+          <div>
+            <strong>Move this workspace to X-Center ID</strong>
+            <p>Keep your drafts, assets and published sites in the same workspace.</p>
+          </div>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void perform(async () => {
+                if (
+                  !confirm(
+                    'Use your X-Center ID for this workspace? Other Persona sessions will sign out.',
+                  )
+                )
+                  return 'Workspace kept.';
+                const { url } = await api<{ url: string }>('/xcenter/link', 'POST');
+                location.assign(url);
+                return 'Opening X-Center ID…';
+              })
+            }
+          >
+            Continue with X-Center ID
+          </button>
+        </div>
+      )}
       {name && (
         <>
           <div className="setting-row">

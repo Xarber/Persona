@@ -16,7 +16,7 @@ The original Expo application remains at repository root. This independent web/P
 - `src/client/media.ts`: local raster processing, media persistence and private asset resolution for opaque sandbox frames.
 - `src/client/components/Editor.tsx`: editing orchestration, canvas messaging and save lifecycle. Layers, Inspector, Content, Assets and SiteTools own their respective UI.
 - `src/server/db.ts`: relational schema, SQLite/PostgreSQL adapters and serialized transactions. Ownership, versions, revisions, jobs and domains are relational; document trees remain validated JSON.
-- `src/server/auth.ts` and `auth-extras.ts`: password hashing, hashed opaque sessions, passkeys and single-use email/reset challenges.
+- `src/server/auth.ts` and `xcenter.ts`: hashed opaque application sessions, managed X-Center ID sign-in, workspace migration by provider subject, private sync and file export.
 - `src/server/app.ts`: authenticated API and a separately constructed public delivery application.
 - `src/server/publisher.ts`: durable job claims, static generation, file packaging and snapshot activation.
 - `src/server/domains.ts`: scheduled domain revalidation and retention cleanup while the configured worker runs.

@@ -119,9 +119,10 @@
       "id": "UADS-SEC-001",
       "applicability": "required",
       "state": "Pending",
-      "notes": "API tests cover selected authorization paths",
+      "notes": "X-Center ID is the sole Studio sign-in. Source tests cover provider-subject ownership and in-place migration. Live provider consent and hardware sign-in remain pending.",
       "evidence": [
-        "docs/reports/compliance/2026-11-15.md"
+        "docs/reports/compliance/2026-11-15.md",
+        "docs/reports/compliance/persona-sole-xcenter-id.md"
       ]
     },
     {

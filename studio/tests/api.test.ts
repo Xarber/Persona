@@ -9,10 +9,12 @@ import sharp from 'sharp';
 import JSZip from 'jszip';
 import { createDocument } from '../src/shared/templates';
 import { id } from '../src/shared/schema';
+import { seedSession } from './session-fixture';
 vi.mock('node:dns/promises', () => ({ resolveTxt: vi.fn(), resolveCname: vi.fn() }));
 let app: ReturnType<typeof import('../src/server/app').createApp>,
   pub: ReturnType<typeof import('../src/server/app').createPublicApp>,
   alice: ReturnType<typeof request.agent>,
+  aliceSession: string,
   bob: ReturnType<typeof request.agent>,
   site: any,
   asset: any,
@@ -36,30 +38,20 @@ beforeAll(async () => {
   publisher = await import('../src/server/publisher');
   alice = request.agent(app);
   bob = request.agent(app);
-  await alice
-    .post('/api/auth/register')
-    .set(csrf)
-    .send({ email: 'alice@example.test', password: 'test-only-password-A1' })
-    .expect(201);
-  await bob
-    .post('/api/auth/register')
-    .set(csrf)
-    .send({ email: 'bob@example.test', password: 'test-only-password-B2' })
-    .expect(201);
+  const owner = await seedSession(db, 'alice@example.test', { managed: true });
+  const other = await seedSession(db, 'bob@example.test', { managed: true });
+  aliceSession = owner.sessionId;
+  alice.set('Cookie', owner.cookie);
+  bob.set('Cookie', other.cookie);
 });
 afterAll(async () => {
   await db.closeDb();
   await rm(temp, { recursive: true, force: true });
 });
 describe('authenticated workspace integration', () => {
-  it('denies unauthenticated drafts, forged origins and short passwords', async () => {
+  it('denies unauthenticated drafts and forged origins', async () => {
     await request(app).get('/api/websites').expect(401);
-    await alice.post('/api/websites').set('Origin', 'https://evil.example').send({}).expect(403);
-    await request(app)
-      .post('/api/auth/register')
-      .set(csrf)
-      .send({ email: 'x@example.test', password: 'short' })
-      .expect(400);
+    await alice.post('/api/websites').set('Origin', 'https://foreign.example').send({}).expect(403);
   });
   it('creates a website with revision 1 and preserves ownership', async () => {
     site = (
@@ -412,26 +404,18 @@ describe('authenticated workspace integration', () => {
     await request(pub).get(`/sites/${site.id}/`).expect(200);
     expect((await alice.get(`/api/websites/${site.id}/analytics`)).body.rows[0].views).toBe(1);
   });
-  it('supports sessions, safe auth configuration errors and rejects forged passkeys', async () => {
+  it('supports session management and returns an unavailable state without an identity provider', async () => {
     const sessions = (await alice.get('/api/auth/sessions')).body;
     expect(sessions[0].current).toBe(true);
-    await alice.post('/api/auth/verification/request').set(csrf).send({}).expect(503);
-    await request(app)
-      .post('/api/auth/password/request')
-      .set(csrf)
-      .send({ email: 'alice@example.test' })
-      .expect(503);
-    await request(app)
-      .post('/api/auth/passkeys/login/verify')
-      .set(csrf)
-      .send({ challengeId: 'fake', response: { id: 'fake' } })
-      .expect(400);
-    const options = await alice
-      .post('/api/auth/passkeys/register/options')
-      .set(csrf)
-      .send({})
-      .expect(200);
-    expect(options.body.options.rp.id).toBe('localhost');
+    await request(app).post('/api/xcenter/sign-in').set(csrf).expect(503);
+    for (const path of [
+      '/api/auth/register',
+      '/api/auth/login',
+      '/api/auth/password/request',
+      '/api/auth/passkeys/login/options',
+    ]) {
+      await request(app).post(path).set(csrf).expect(404);
+    }
   });
   it('unpublishes immediately and permits republishing', async () => {
     await alice.post(`/api/websites/${site.id}/unpublish`).set(csrf).send({}).expect(200);
@@ -460,21 +444,19 @@ describe('authenticated workspace integration', () => {
     expect(await archive.file('account.json')!.async('string')).not.toContain('password');
     expect(archive.file('sessions.json')).toBeNull();
   });
-  it('deletes accounts only after password confirmation and revokes public access', async () => {
-    await alice
-      .delete('/api/account')
-      .set(csrf)
-      .send({ email: 'alice@example.test', password: 'wrong' })
-      .expect(403);
-    await alice
-      .delete('/api/account')
-      .set(csrf)
-      .send({ email: 'alice@example.test', password: 'test-only-password-A1' })
-      .expect(200);
+  it('deletes Persona data only with confirmation and a recent managed session', async () => {
+    await alice.delete('/api/account').set(csrf).send({ confirmation: 'wrong' }).expect(400);
+    await db.run('UPDATE sessions SET created_at=? WHERE id=?', [
+      new Date(Date.now() - 3600_000).toISOString(),
+      aliceSession,
+    ]);
+    await alice.delete('/api/account').set(csrf).send({ confirmation: 'DELETE' }).expect(403);
+    await db.run('UPDATE sessions SET created_at=? WHERE id=?', [
+      new Date().toISOString(),
+      aliceSession,
+    ]);
+    await alice.delete('/api/account').set(csrf).send({ confirmation: 'DELETE' }).expect(200);
     await alice.get('/api/websites').expect(401);
     await request(pub).get(`/sites/${site.id}/`).expect(404);
-    expect(
-      (await db.query("SELECT * FROM auth_tokens WHERE purpose='webauthn-register'")).length,
-    ).toBe(0);
   });
 });

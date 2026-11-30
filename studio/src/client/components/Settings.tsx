@@ -171,7 +171,11 @@ export function SettingsPage({
               <div className="setting-row">
                 <div>
                   <strong>Workspace</strong>
-                  <p>{workspace.user?.email || 'Local workspace · stored on this device'}</p>
+                  <p>
+                    {workspace.user
+                      ? workspace.user.name || workspace.user.email || 'X-Center ID'
+                      : 'Local workspace · stored on this device'}
+                  </p>
                 </div>
                 <span className="tiny-badge">{workspace.user ? 'Connected' : 'Local'}</span>
               </div>
@@ -200,7 +204,6 @@ export function SettingsPage({
               </div>
               {workspace.user && (
                 <>
-                  <AccountSecurity />
                   <h3>Active sessions</h3>
                   {sessions.map((s) => (
                     <div className="session-row" key={s.id}>
@@ -301,25 +304,21 @@ export function SettingsPage({
               </details>
               {workspace.user && (
                 <div className="danger-zone">
-                  <h3>Delete account</h3>
+                  <h3>Delete Persona workspace</h3>
                   <p>
                     This permanently removes your connected sites, domain assignments, sessions,
                     submissions and ideas. Export your data first. Local projects are kept on this
-                    device.
+                    device. Your X-Center ID and files saved there remain available.
                   </p>
                   <button
                     className="secondary danger-text"
                     onClick={async () => {
-                      const email = prompt(
-                        'Type your account email to permanently delete the account.',
+                      const confirmation = prompt(
+                        'Type DELETE to permanently delete your Persona workspace.',
                       );
-                      if (!email) return;
-                      const password = prompt(
-                        'Confirm your password. This action cannot be undone.',
-                      );
-                      if (!password) return;
+                      if (confirmation !== 'DELETE') return;
                       try {
-                        await api('/account', 'DELETE', { email, password });
+                        await api('/account', 'DELETE', { confirmation });
                         onLogout();
                       } catch (e) {
                         setError((e as Error).message);
@@ -327,7 +326,7 @@ export function SettingsPage({
                     }}
                   >
                     <Trash2 size={15} />
-                    Delete account permanently
+                    Delete Persona workspace
                   </button>
                 </div>
               )}
@@ -897,94 +896,5 @@ function Ideas({ workspace }: { workspace: Workspace }) {
         </Modal>
       )}
     </>
-  );
-}
-
-function AccountSecurity() {
-  const [state, setState] = useState<{
-      verified: boolean;
-      emailConfigured: boolean;
-      passkeys: { id: string; name: string }[];
-    } | null>(null),
-    [message, setMessage] = useState('');
-  const refresh = () => api<any>('/auth/status').then(setState);
-  useEffect(() => {
-    void refresh().catch((e) => setMessage(e.message));
-  }, []);
-  return (
-    <section className="account-security">
-      <h3>Account security</h3>
-      <p className="muted">
-        Email:{' '}
-        {state?.verified
-          ? 'Verified'
-          : state?.emailConfigured
-            ? 'Not yet verified'
-            : 'SMTP is not configured on this instance'}
-      </p>
-      {state?.emailConfigured && !state.verified && (
-        <button
-          className="secondary"
-          onClick={async () => {
-            try {
-              await api('/auth/verification/request', 'POST', {});
-              setMessage('Check your inbox for the verification link.');
-            } catch (e) {
-              setMessage((e as Error).message);
-            }
-          }}
-        >
-          Send verification email
-        </button>
-      )}
-      <div className="setting-row">
-        <div>
-          <strong>Passkeys</strong>
-          <p>Use your device’s secure authenticator. Requires HTTPS or localhost.</p>
-        </div>
-        <button
-          className="secondary"
-          onClick={async () => {
-            try {
-              const { startRegistration } = await import('@simplewebauthn/browser');
-              const pack = await api<any>('/auth/passkeys/register/options', 'POST', {});
-              const response = await startRegistration({ optionsJSON: pack.options });
-              await api('/auth/passkeys/register/verify', 'POST', {
-                response,
-                challengeId: pack.challengeId,
-                name: 'My passkey',
-              });
-              await refresh();
-              setMessage('Passkey added.');
-            } catch (e) {
-              setMessage((e as Error).message);
-            }
-          }}
-        >
-          Add passkey
-        </button>
-      </div>
-      {state?.passkeys.map((k) => (
-        <div className="session-row" key={k.id}>
-          <strong>{k.name}</strong>
-          <button
-            className="text-button danger-text"
-            onClick={async () => {
-              if (!confirm('Remove this passkey? You can still sign in with your password.'))
-                return;
-              await api('/auth/passkeys/' + encodeURIComponent(k.id), 'DELETE');
-              await refresh();
-            }}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
-    </section>
   );
 }

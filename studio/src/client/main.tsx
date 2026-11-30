@@ -63,8 +63,7 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
     [toast, setToast] = useState(''),
     [error, setError] = useState(''),
     [online, setOnline] = useState(navigator.onLine),
-    [swUpdate, setSwUpdate] = useState<ServiceWorker | null>(null),
-    [authLink, setAuthLink] = useState<{ mode: string; token: string } | null>(null);
+    [swUpdate, setSwUpdate] = useState<ServiceWorker | null>(null);
   useEffect(() => {
     const previous = preferences.getItem('persona-version');
     if (previous && previous !== release.version) setWhatsNew(true);
@@ -167,11 +166,6 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
     if (!loaded) return;
     const load = () => {
       if (document.documentElement.dataset.entryView === 'landing') return;
-      const link = location.hash.match(/^#(verify|reset)\/([A-Za-z0-9_-]+)$/);
-      if (link) {
-        setAuthLink({ mode: link[1], token: link[2] });
-        return;
-      }
       const match = location.hash.match(/^#site\/([\w-]+)$/);
       if (match)
         workspace
@@ -193,7 +187,11 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
     notify(
       result === 'connected'
         ? 'X-Center ID connected.'
-        : 'X-Center ID could not finish connecting.',
+        : result === 'migration-needed'
+          ? 'Existing workspaces must move to X-Center ID before new workspaces can be created.'
+          : result === 'closed'
+            ? 'This instance is currently closed to new workspaces.'
+            : 'X-Center ID could not finish signing you in.',
     );
   }, []);
   async function exportSite(site: Website, project = false) {
@@ -308,7 +306,9 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
               </span>
             </a>
             <button className="workspace-switch" onClick={() => setAuth(true)}>
-              <span className="avatar">{user ? user.email[0].toUpperCase() : 'Y'}</span>
+              <span className="avatar">
+                {(user?.name || user?.email || 'You')[0].toUpperCase()}
+              </span>
               <span>
                 <strong>{user ? 'Your workspace' : 'Local workspace'}</strong>
                 <small>{user ? 'Personal space' : 'On this device'}</small>
@@ -367,7 +367,7 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
               </button>
               <button onClick={() => setAuth(true)}>
                 <LogIn size={17} />
-                {user ? 'Account & sessions' : 'Sign in / create account'}
+                {user ? 'Account & sessions' : 'Sign in'}
               </button>
               <span className="openrecode">
                 PART OF <b>OpenRecode ↗</b>
@@ -386,7 +386,7 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
                 <span className={'status-dot ' + (!online ? 'offline' : '')} />
                 {!online ? 'Offline' : user ? 'Connected workspace' : 'Saved on this device'}
                 <span className="avatar small-avatar">
-                  {user ? user.email[0].toUpperCase() : 'Y'}
+                  {(user?.name || user?.email || 'You')[0].toUpperCase()}
                 </span>
               </div>
             </header>
@@ -714,30 +714,7 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
           </button>
         </Modal>
       )}
-      {authLink && (
-        <AuthLink
-          mode={authLink.mode}
-          token={authLink.token}
-          onClose={() => {
-            setAuthLink(null);
-            location.hash = '';
-          }}
-        />
-      )}
-      {auth && (
-        <AuthModal
-          user={user}
-          onClose={() => setAuth(false)}
-          onUser={(u) => {
-            void write('cached-user', u);
-            setUser(u);
-            setAuth(false);
-            notify(
-              'Workspace connected. Local websites remain on this device; export and import them to transfer.',
-            );
-          }}
-        />
-      )}
+      {auth && <AuthModal user={user} onClose={() => setAuth(false)} />}
       {toast && (
         <div className="toast" role="status">
           <Check size={16} />
@@ -780,231 +757,44 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
     </>
   );
 }
-function AuthModal({
-  user,
-  onUser,
-  onClose,
-}: {
-  user: User | null;
-  onUser: (u: User) => void;
-  onClose: () => void;
-}) {
-  const [register, setRegister] = useState(false),
-    [email, setEmail] = useState(''),
-    [password, setPassword] = useState(''),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  const [xcenter, setXCenter] = useState(false);
-  useEffect(() => {
-    if (user) return;
-    let active = true;
-    void api<{ enabled: boolean }>('/xcenter/config')
-      .then(({ enabled }) => {
-        if (active) setXCenter(enabled);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [user]);
+function AuthModal({ user, onClose }: { user: User | null; onClose: () => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   return (
-    <Modal
-      title={
-        user ? 'Your connected workspace' : register ? 'Make room for your work.' : 'Welcome back.'
-      }
-      onClose={onClose}
-    >
+    <Modal title={user ? 'Your connected workspace' : 'Sign in'} onClose={onClose}>
       {user ? (
         <>
-          <p className="modal-intro">You’re signed in as {user.email}.</p>
+          <p className="modal-intro">{user.name || user.email || 'X-Center ID'}</p>
           <p className="muted">Manage sessions, privacy, and data export in Settings.</p>
           <button className="primary" onClick={onClose}>
             Back to making
           </button>
         </>
       ) : (
-        <form
-          className="auth-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            try {
-              const u = await api<User>(`/auth/${register ? 'register' : 'login'}`, 'POST', {
-                email,
-                password,
-              });
-              onUser(u);
-            } catch (err) {
-              setError((err as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <p className="modal-intro">
-            {register
-              ? 'A private workspace for your websites, assets and ideas.'
-              : 'Sign in to manage and publish your websites.'}
-          </p>
-          <label>
-            Email address
-            <input
-              autoFocus
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              required
-              minLength={12}
-              maxLength={256}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={register ? 'new-password' : 'current-password'}
-            />
-            <small>At least 12 characters.</small>
-          </label>
+        <div className="auth-form">
+          <p className="modal-intro">Sign in to manage and publish your websites.</p>
           <ErrorBox error={error} />
-          {!register && (
-            <button
-              className="text-button"
-              type="button"
-              onClick={async () => {
-                try {
-                  const { startAuthentication } = await import('@simplewebauthn/browser');
-                  const pack = await api<any>('/auth/passkeys/login/options', 'POST', {});
-                  const response = await startAuthentication({ optionsJSON: pack.options });
-                  onUser(
-                    await api<User>('/auth/passkeys/login/verify', 'POST', {
-                      challengeId: pack.challengeId,
-                      response,
-                    }),
-                  );
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              }}
-            >
-              Sign in with a passkey
-            </button>
-          )}
-          {!register && xcenter && (
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const { url } = await api<{ url: string }>('/xcenter/sign-in', 'POST');
-                  location.assign(url);
-                } catch (error) {
-                  setError((error as Error).message);
-                  setBusy(false);
-                }
-              }}
-            >
-              Sign in with X-Center ID
-            </button>
-          )}
-          <button className="primary" disabled={busy}>
-            {busy ? 'Connecting…' : register ? 'Create account' : 'Sign in'}
-            <ArrowUpRight size={16} />
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              setError('');
+              setBusy(true);
+              try {
+                const { url } = await api<{ url: string }>('/xcenter/sign-in', 'POST');
+                location.assign(url);
+              } catch (error) {
+                setError((error as Error).message);
+                setBusy(false);
+              }
+            }}
+          >
+            <LogIn size={16} />
+            {busy ? 'Opening X-Center ID…' : 'Sign in with X-Center ID'}
           </button>
-          <button className="text-button" type="button" onClick={() => setRegister(!register)}>
-            {register ? 'Already have an account? Sign in' : 'New here? Create an account'}
-          </button>
-          {!register && (
-            <button
-              className="text-button"
-              type="button"
-              onClick={async () => {
-                if (!email) {
-                  setError('Enter your email address first.');
-                  return;
-                }
-                try {
-                  await api('/auth/password/request', 'POST', { email });
-                  setError('If the account exists, a recovery email has been sent.');
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              }}
-            >
-              Forgot password?
-            </button>
-          )}
-          <p className="fine-print">
-            Local drafts stay on this device. Registration does not automatically upload them.
-          </p>
-        </form>
+          <p className="fine-print">Local drafts stay on this device when you sign in.</p>
+        </div>
       )}
-    </Modal>
-  );
-}
-function AuthLink({ mode, token, onClose }: { mode: string; token: string; onClose: () => void }) {
-  const [password, setPassword] = useState(''),
-    [message, setMessage] = useState(''),
-    [error, setError] = useState('');
-  return (
-    <Modal
-      title={mode === 'verify' ? 'Verify your email' : 'Choose a new password'}
-      onClose={onClose}
-    >
-      <form
-        className="settings-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api(
-              mode === 'verify' ? '/auth/verification/confirm' : '/auth/password/reset',
-              'POST',
-              { token, ...(mode === 'reset' ? { password } : {}) },
-            );
-            setMessage(
-              mode === 'verify'
-                ? 'Your email is verified.'
-                : 'Password changed. Sign in again with your new password.',
-            );
-            history.replaceState(null, '', '/');
-          } catch (err) {
-            setError((err as Error).message);
-          }
-        }}
-      >
-        {mode === 'reset' && (
-          <label>
-            New password
-            <input
-              type="password"
-              minLength={12}
-              maxLength={256}
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-        )}
-        <ErrorBox error={error} />
-        {message ? (
-          <>
-            <p role="status">{message}</p>
-            <button type="button" className="primary" onClick={onClose}>
-              Done
-            </button>
-          </>
-        ) : (
-          <button className="primary">
-            {mode === 'verify' ? 'Confirm email' : 'Reset password'}
-          </button>
-        )}
-      </form>
     </Modal>
   );
 }

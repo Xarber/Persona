@@ -1,11 +1,29 @@
 # X-Center ID in Persona Studio
 
-Local editing and downloads are available without an account. A Persona account
-holds server-owned workspaces, drafts, assets, publishing history, and domains.
-A user can link that account to X-Center ID from General Settings. Link before
-using the X-Center ID sign-in option in a new browser. Persona resolves the same
-existing account by the validated issuer and subject. The provider’s email and
-display name cannot establish a mapping.
+Local editing and downloads remain available without signing in. X-Center ID
+is the sole sign-in and enrollment service. Persona keeps an internal workspace
+owner ID for drafts, assets, and publications. A first successful sign-in creates
+a workspace only if enrollment is open and all older workspaces have been
+reconciled. Later sign-ins resolve that same owner ID by validated issuer and
+subject. Email and display name never establish or transfer ownership.
+
+### Moving existing workspaces
+
+In a browser with an existing Persona session, open Settings and select
+**Move this workspace to X-Center ID**. Complete the provider flow with the
+intended X-Center account. Persona keeps the existing owner ID and related
+records, replaces the browser session, and revokes other legacy sessions for that
+owner. One subject may own one workspace. A subject already assigned to a
+workspace cannot take over a different one.
+
+Before promoting to an existing deployment, inventory unlinked workspaces and
+check whether each owner can still open a valid session. Persist a database and
+uploads backup and verify its restore. If an owner has lost all sessions, pause
+promotion pending verified recovery. Never assign an unknown workspace by email
+or reset credentials as a migration shortcut. A replacement workspace cannot be
+created while unresolved legacy owners remain, so an older workspace cannot be
+silently duplicated. `REGISTRATION_OPEN=false` also disables new workspaces and
+still permits sign-in to an existing mapped workspace.
 
 ## Settings, portfolios and files
 
@@ -42,14 +60,14 @@ from proxy logs. The X-Center Nginx example includes that rule.
 
 The backend SDK handles authorization code exchange with PKCE and validates
 the identity. Persona stores a short-lived transaction and consumes it once.
-A protected callback cookie binds the flow to the initiating browser. A link also
-requires a Persona sign-in within the preceding 15 minutes and the original session to remain valid. The provider tokens never
-reach browser JavaScript. Access tokens are encrypted at rest and only used for the
-account and scope that granted them. This first integration requests a short
-session. Reconnect to renew access. **Disconnect** removes Persona’s saved
-grant and association. To revoke the provider grant, unlink Persona in the user's
-X-Center ID dashboard. Existing Persona sign-in and recovery routes remain
-available while a safe passwordless migration is pending.
+A protected callback cookie binds the flow to the initiating browser. Migration
+also requires the original unexpired Persona session. Persona encrypts each
+provider grant at rest and retains it for the associated workspace only. Browser
+JavaScript receives no provider tokens. Renew short-lived access by signing in
+again. Signing out revokes the Persona browser session and preserves its
+workspace association. Persona does not expose a disconnect or identity-change
+operation. Workspace deletion requires a recent X-Center session and explicit
+confirmation. X-Center ID itself and any saved files remain in the provider.
 
 See [the managed SDK data guide](https://github.com/Xarber/xcenter-id-sdk/blob/57c4930abe34003dfb74923ec823ef6245a985ce/docs/DATA_CLIENTS.md)
 and [hosted developer documentation](https://id.xcenter.it/docs).

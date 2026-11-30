@@ -51,7 +51,7 @@ The interface exports two different ZIPs: an editable Persona project and a stat
 - Library: structured collections with shared bindings, generated detail pages and validated image/PDF uploads.
 - Publishing: queued builds, immutable snapshots, deployment logs, rollback, unpublishing, separate public origin and privacy-friendly opt-in request counts.
 - Website tools: DNS TXT challenges, CNAME checks, Caddy certificate authorization, SEO controls and contact inbox.
-- Settings: sessions, passkeys, SMTP-enabled verification/recovery, privacy, account export/deletion, release checks and changelog. Tap the version three times for expiring Developer Options and offline Ideas.
+- Settings: X-Center ID, workspace sessions, privacy, export and deletion, release checks and changelog. Tap the version three times for expiring Developer Options and offline Ideas.
 
 ## Contribute and license
 

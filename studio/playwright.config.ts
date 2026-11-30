@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+const devServer = process.env.PERSONA_E2E_DEV === 'true';
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60000,
@@ -12,7 +13,8 @@ export default defineConfig({
   },
   webServer: {
     command:
-      'PORT=3200 PUBLIC_PORT=3201 APP_ORIGIN=http://localhost:3200 PUBLIC_ORIGIN=http://localhost:3201 DATA_DIR=.data/e2e NODE_ENV=production npm start',
+      'PORT=3200 PUBLIC_PORT=3201 APP_ORIGIN=http://localhost:3200 PUBLIC_ORIGIN=http://localhost:3201 DATA_DIR=.data/e2e ' +
+      (devServer ? 'npm run dev' : 'NODE_ENV=production npm start'),
     url: 'http://localhost:3200/api/health',
     reuseExistingServer: false,
     timeout: 30000,

@@ -1,16 +1,8 @@
 // Copyright (c) 2026 Persona contributors
 // SPDX-License-Identifier: AGPL-3.0-only
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { query, run } from './db';
-export const hashPassword = (password: string) => {
-  const salt = randomBytes(16).toString('hex');
-  return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
-};
-export const verifyPassword = (password: string, hash: string) => {
-  const [salt, key] = hash.split(':');
-  return timingSafeEqual(Buffer.from(key, 'hex'), scryptSync(password, salt, 64));
-};
+import { query, transaction } from './db';
 export const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
 export function cookieToken(req: Request) {
   const cookie = req.headers.cookie
@@ -33,22 +25,21 @@ export async function auth(req: AuthRequest, res: Response, next: NextFunction) 
   req.sessionId = rows[0].id;
   next();
 }
-export async function newSession(
-  userId: string,
-  req: Request,
-  res: Response,
-  maxAge = 30 * 86400000,
-) {
+export async function newSession(userId: string, req: Request, res: Response, maxAge: number) {
   if (maxAge <= 0) throw new Error('Authentication expired.');
   const token = randomBytes(32).toString('hex');
   const now = Date.now();
-  await run('INSERT INTO sessions(id,user_id,created_at,expires_at,label) VALUES(?,?,?,?,?)', [
-    tokenHash(token),
-    userId,
-    new Date(now).toISOString(),
-    new Date(now + maxAge).toISOString(),
-    (req.headers['user-agent'] || 'Browser').slice(0, 200),
-  ]);
+  await transaction(async (db) => {
+    const sessionId = tokenHash(token);
+    await db.run('INSERT INTO sessions(id,user_id,created_at,expires_at,label) VALUES(?,?,?,?,?)', [
+      sessionId,
+      userId,
+      new Date(now).toISOString(),
+      new Date(now + maxAge).toISOString(),
+      (req.headers['user-agent'] || 'Browser').slice(0, 200),
+    ]);
+    await db.run('INSERT INTO xcenter_sessions(id) VALUES(?)', [sessionId]);
+  });
   res.cookie('persona_session', token, {
     httpOnly: true,
     sameSite: 'strict',

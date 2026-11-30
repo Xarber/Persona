@@ -6,7 +6,7 @@ The core vertical workflow is implemented; the complete original specification i
 
 - Execute PostgreSQL and Docker/Caddy validation; test backups/restoration and the exact deployed commit.
 - Verify real DNS ownership changes, routing, ACME issuance/renewal and removal on a controlled external hostname. Extend apex-domain routing before offering a fully automatic apex workflow.
-- Exercise passkeys with supported real authenticators and configured SMTP verification/password recovery. Protect or close registration as appropriate.
+- Exercise delegated X-Center ID sign-in with both a platform passkey and external FIDO2 key. Verify the legacy migration inventory before enabling new workspace enrollment.
 - Complete accessibility, large-document, long-session and multi-browser review; test physical PWA installation/update on iOS, Android and desktop.
 - Add physical orphan-file cleanup with revision/deployment reference checks and a safe retention plan.
 
