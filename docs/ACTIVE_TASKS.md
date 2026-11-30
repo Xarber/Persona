@@ -54,3 +54,25 @@ windows before starting new work.
   work in queue order before staging the hosted candidate under §8. Then test
   the exact public callback and account flows using isolated test data.
 - The four pre-existing screenshot changes remain outside the commits.
+
+## Usage checkpoint — 30 November 2026
+
+UADS §0 paused new work at 17:43 CET with 8% remaining in the five-hour
+window, scheduled to reset at 22:30 CET on 30 November. The weekly window had
+28% remaining and no reset credits. Its scheduled reset is 3 December at
+12:07 CET. Recheck both windows before starting new work.
+
+- Source implementation of sole-provider authentication is on testing in
+  `6813a98`, browser-scoped grant isolation in `ee218be`, and secure cookies
+  in `beae2c2`. Source CI runs 46464511016 and 46464962078 passed. Latest
+  cookie hardening passed local types and 42 tests. Chrome evidence covers
+  selected local workflows, not provider consent or native execution.
+- Resume PERSONA-007 with managed SDK refresh rotation for the browser-scoped
+  grants, including revoked, concurrent and lost-response cases. The exact
+  production registration accepted an authorization request with
+  `offline_access`. Check actual consent and renewal before claiming it works.
+- For PERSONA-003 and PERSONA-008, retry verified appliance guest access and
+  read the legacy workspace inventory and storage capacity. Public production
+  still serves `998b4eb` and the callback returns 404. Stage only when §8
+  permits it. Keep the other outstanding queue entries and the unrelated four
+  screenshot modifications.
