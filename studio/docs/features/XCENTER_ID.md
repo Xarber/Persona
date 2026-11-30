@@ -61,10 +61,10 @@ from proxy logs. The X-Center Nginx example includes that rule.
 The backend SDK handles authorization code exchange with PKCE and validates
 the identity. Persona stores a short-lived transaction and consumes it once.
 A protected callback cookie binds the flow to the initiating browser. Migration
-also requires the original unexpired Persona session. Persona encrypts each
-provider grant at rest and retains it for the associated workspace only. Browser
-JavaScript receives no provider tokens. Renew short-lived access by signing in
-again. Signing out revokes the Persona browser session and preserves its
+also requires the original unexpired Persona session. Each Persona session has a separately encrypted provider grant. Browsers using
+the same account retain their own consent. Browser JavaScript receives no
+provider tokens. Renew short-lived access by signing in again. Signing out or
+revoking a browser session also deletes its saved grant and preserves the
 workspace association. Persona does not expose a disconnect or identity-change
 operation. Workspace deletion requires a recent X-Center session and explicit
 confirmation. X-Center ID itself and any saved files remain in the provider.

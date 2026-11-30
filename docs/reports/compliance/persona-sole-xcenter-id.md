@@ -8,7 +8,9 @@ Relevant requirements are UADS-SEC-001, UADS-QA-001 and UADS-OPS-001.
   authorization completion and storage. The tests verify browser-bound callback
   consumption, rejection of replay, stable workspace owner IDs across sign-ins,
   in-place migration with session revocation, private settings and portable
-  export, and removal of legacy credential routes.
+  export, and removal of legacy credential routes. A second browser that declines
+  data access cannot inherit or replace the first browser’s consent. Signing out
+  removes only that browser’s saved grant.
 - Chrome with the local development server: the connected workspace passed image
   upload, publish, public form and rollback using an isolated session fixture.
   Chrome touch emulation passed mobile navigation label editing and reload

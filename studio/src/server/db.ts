@@ -97,6 +97,7 @@ export const migrations = [
   `CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,public_key TEXT NOT NULL,counter INTEGER NOT NULL,created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS audit (id TEXT PRIMARY KEY,user_id TEXT,action TEXT NOT NULL,resource TEXT NOT NULL,created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS xcenter_sessions (id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS xcenter_session_grants (session_id TEXT PRIMARY KEY REFERENCES xcenter_sessions(id) ON DELETE CASCADE,grant TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS xcenter_flows (id TEXT PRIMARY KEY,payload TEXT NOT NULL,expires_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS xcenter_links (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,issuer TEXT NOT NULL,subject TEXT NOT NULL,display_name TEXT NOT NULL,grant TEXT NOT NULL,UNIQUE(issuer,subject))`,
 ];

@@ -34,7 +34,7 @@ export async function hasRecentXCenterSession(db: Db, req: AuthRequest) {
 
 type Grant = { accessToken: string; expiresAt: number; scopes: string[] };
 type Flow = { login: LoginTransaction; link?: { sessionId: string; userId: string } };
-type Link = { subject: string; grant: string; display_name: string; user_id: string };
+type Link = { subject: string; display_name: string; user_id: string };
 
 function cookie(req: Request) {
   return req.headers.cookie?.match(/(?:^|;\s*)persona_xcenter_flow=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -106,10 +106,13 @@ export function installXCenter(
   async function link(userId: string) {
     return (await query<Link>('SELECT * FROM xcenter_links WHERE user_id=?', [userId]))[0];
   }
-  async function userClient(userId: string, scope: string) {
-    const connected = await link(userId);
-    if (!connected) throw new ApiError(409, 'Connect X-Center ID in Settings first.');
-    const grant = unseal(connected.grant, userId);
+  async function userClient(req: AuthRequest, scope: string) {
+    const [saved] = await query<{ grant: string }>(
+      'SELECT grant FROM xcenter_session_grants WHERE session_id=?',
+      [req.sessionId],
+    );
+    if (!saved) throw new ApiError(401, 'Sign in with X-Center ID to access sync and Files.');
+    const grant = unseal(saved.grant, `${req.userId}:${req.sessionId}`);
     if (grant.expiresAt <= Date.now())
       throw new ApiError(401, 'Sign in again with X-Center ID to renew access.');
     if (!grant.scopes.includes(scope))
@@ -193,24 +196,15 @@ export function installXCenter(
             `INSERT INTO xcenter_links (user_id,issuer,subject,display_name,grant)
              SELECT user_id,?,?,?,? FROM sessions WHERE id=? AND user_id=? AND expires_at>?
              ON CONFLICT DO NOTHING RETURNING user_id`,
-            [
-              issuer,
-              identity.sub,
-              name,
-              seal(grant, userId),
-              sessionId,
-              userId,
-              new Date().toISOString(),
-            ],
+            [issuer, identity.sub, name, '', sessionId, userId, new Date().toISOString()],
           );
           if (!saved) throw new Error('Workspace migration did not complete.');
           await db.run('DELETE FROM sessions WHERE user_id=?', [userId]);
           return { userId };
         }
         if (linked) {
-          await db.run('UPDATE xcenter_links SET display_name=?,grant=? WHERE user_id=?', [
+          await db.run("UPDATE xcenter_links SET display_name=?,grant='' WHERE user_id=?", [
             name,
-            seal(grant, linked.user_id),
             linked.user_id,
           ]);
           return { userId: linked.user_id };
@@ -231,12 +225,14 @@ export function installXCenter(
         ]);
         await db.run(
           'INSERT INTO xcenter_links(user_id,issuer,subject,display_name,grant) VALUES(?,?,?,?,?)',
-          [userId, issuer, identity.sub, name, seal(grant, userId)],
+          [userId, issuer, identity.sub, name, ''],
         );
         return { userId };
       });
       if (!result.userId) return res.redirect(303, `/?xcenter=${result.status}`);
-      await newSession(result.userId, req, res, grant.expiresAt - Date.now());
+      await newSession(result.userId, req, res, grant.expiresAt - Date.now(), (sessionId) =>
+        seal(grant, `${result.userId}:${sessionId}`),
+      );
       res.redirect(303, '/?xcenter=connected');
     } catch {
       res.redirect(303, '/?xcenter=failed');
@@ -244,7 +240,7 @@ export function installXCenter(
   });
   const owner = (req: Request) => (req as Request & { userId: string }).userId;
   app.get('/api/xcenter/settings', auth, async (req, res) => {
-    const user = await userClient(owner(req), 'app_data');
+    const user = await userClient(req, 'app_data');
     try {
       const record = await user.records.get('settings', 'studio', timeout());
       res.json({ revision: record.revision, settings: settings.parse(record.data) });
@@ -256,7 +252,7 @@ export function installXCenter(
   });
   app.put('/api/xcenter/settings', auth, async (req, res) => {
     const input = z.object({ revision, settings }).parse(req.body);
-    const user = await userClient(owner(req), 'app_data');
+    const user = await userClient(req, 'app_data');
     res.json(
       await user.records.put(
         'settings',
@@ -268,7 +264,7 @@ export function installXCenter(
   });
   app.get('/api/xcenter/portfolios', auth, async (req, res) => {
     const cursor = z.string().max(500).optional().parse(req.query.cursor);
-    const user = await userClient(owner(req), 'app_data');
+    const user = await userClient(req, 'app_data');
     const page = await user.records.list('portfolios', { ...timeout(), cursor });
     res.json({
       portfolios: page.records.flatMap((record) => {
@@ -281,7 +277,7 @@ export function installXCenter(
   });
   app.get('/api/xcenter/portfolios/:id', auth, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const user = await userClient(owner(req), 'app_data');
+    const user = await userClient(req, 'app_data');
     try {
       const record = await user.records.get('portfolios', id, timeout());
       res.json({ revision: record.revision, document: parseDocument(record.data) });
@@ -295,7 +291,7 @@ export function installXCenter(
     const version = z.object({ revision }).parse(req.body).revision;
     const site = await ownSite(owner(req), String(req.params.id));
     const document = parseDocument(JSON.parse(site.document));
-    const user = await userClient(owner(req), 'app_data');
+    const user = await userClient(req, 'app_data');
     res.json(
       await user.records.put(
         'portfolios',
@@ -306,7 +302,7 @@ export function installXCenter(
     );
   });
   app.post('/api/xcenter/exports/:id', auth, async (req, res) => {
-    const user = await userClient(owner(req), 'files_write');
+    const user = await userClient(req, 'files_write');
     const site = await ownSite(owner(req), String(req.params.id));
     const format = z.enum(['static', 'project']).parse(req.body?.format);
     const zip =

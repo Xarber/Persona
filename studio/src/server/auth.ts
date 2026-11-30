@@ -25,7 +25,13 @@ export async function auth(req: AuthRequest, res: Response, next: NextFunction) 
   req.sessionId = rows[0].id;
   next();
 }
-export async function newSession(userId: string, req: Request, res: Response, maxAge: number) {
+export async function newSession(
+  userId: string,
+  req: Request,
+  res: Response,
+  maxAge: number,
+  sealGrant: (sessionId: string) => string,
+) {
   if (maxAge <= 0) throw new Error('Authentication expired.');
   const token = randomBytes(32).toString('hex');
   const now = Date.now();
@@ -39,6 +45,10 @@ export async function newSession(userId: string, req: Request, res: Response, ma
       (req.headers['user-agent'] || 'Browser').slice(0, 200),
     ]);
     await db.run('INSERT INTO xcenter_sessions(id) VALUES(?)', [sessionId]);
+    await db.run('INSERT INTO xcenter_session_grants(session_id,grant) VALUES(?,?)', [
+      sessionId,
+      sealGrant(sessionId),
+    ]);
   });
   res.cookie('persona_session', token, {
     httpOnly: true,

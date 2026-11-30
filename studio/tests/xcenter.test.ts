@@ -105,7 +105,9 @@ it('migrates a legacy workspace in place and prevents new identities until migra
   expect((await finish(flow)).headers.location).toBe('/?xcenter=failed');
   await request(app).get('/api/auth/me').set('Cookie', owner.cookie).expect(401);
   expect(
-    String((await db.query<{ grant: string }>('SELECT grant FROM xcenter_links'))[0].grant),
+    String(
+      (await db.query<{ grant: string }>('SELECT grant FROM xcenter_session_grants'))[0].grant,
+    ),
   ).not.toContain('fixture-provider-token');
 
   const signedIn = await finish(await begin());
@@ -115,6 +117,7 @@ it('migrates a legacy workspace in place and prevents new identities until migra
   expect(me.body).toEqual({ id: owner.userId, email: null, name: 'Studio owner' });
   await request(app).get(`/api/websites/${portfolio.id}`).set('Cookie', session).expect(200);
   expect(await counts()).toHaveLength(1);
+  expect(await db.query('SELECT grant FROM xcenter_links')).toEqual([{ grant: '' }]);
   await request(app).post('/api/xcenter/link').set(csrf).set('Cookie', session).expect(409);
   await request(app).delete('/api/xcenter/account').set(csrf).set('Cookie', session).expect(404);
 
@@ -154,6 +157,20 @@ it('migrates a legacy workspace in place and prevents new identities until migra
   const [file] = provider.upload.mock.calls[0];
   const zip = await JSZip.loadAsync(Buffer.from(file.content, 'base64'));
   expect(zip.file('persona.json')).toBeTruthy();
+  provider.complete.mockResolvedValue({
+    identity: { sub: 'test-subject', name: 'Studio owner' },
+    tokens: { access_token: 'fixture-limited-token', expires_in: 900, scope: 'openid' },
+  });
+  const limited = cookie(await finish(await begin()), 'persona_session=');
+  await request(app).get('/api/xcenter/settings').set('Cookie', limited).expect(403);
+  await request(app).post('/api/auth/logout').set(csrf).set('Cookie', limited).expect(200);
+  expect(await db.query('SELECT session_id FROM xcenter_session_grants')).toHaveLength(2);
+  await request(app)
+    .put('/api/xcenter/settings')
+    .set(csrf)
+    .set('Cookie', session)
+    .send({ revision: 3, settings: { appearance: 'dark', autoUpdate: false } })
+    .expect(200);
 });
 
 it('provisions once by provider subject and keeps equal display names isolated', async () => {
