@@ -112,6 +112,11 @@ it('migrates a legacy workspace in place and prevents new identities until migra
 
   const signedIn = await finish(await begin());
   expect(signedIn.headers.location).toBe('/?xcenter=connected');
+  expect(signedIn.headers['set-cookie']).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^persona_session=.*; HttpOnly; Secure; SameSite=Strict/),
+    ]),
+  );
   const session = cookie(signedIn, 'persona_session=');
   const me = await request(app).get('/api/auth/me').set('Cookie', session).expect(200);
   expect(me.body).toEqual({ id: owner.userId, email: null, name: 'Studio owner' });

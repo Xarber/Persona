@@ -24,6 +24,9 @@ Relevant requirements are UADS-SEC-001, UADS-QA-001 and UADS-OPS-001.
   the verified host's LAN route to the guest provided management access.
   No production change, native build, provider consent, real hardware sign-in,
   remote sync or remote Files write was verified.
+- The registered client started authorization with `offline_access` and the exact
+  production callback. HTTP 303 establishes request acceptance. It does not
+  demonstrate consent, issuance, or successful renewal.
 - Before promotion, verify the production legacy-owner inventory and backup.
   An unmigrated owner can use a still-valid legacy browser session to migrate.
   Unknown provider subjects are held while any legacy workspace remains.

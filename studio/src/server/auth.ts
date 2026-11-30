@@ -53,7 +53,7 @@ export async function newSession(
   res.cookie('persona_session', token, {
     httpOnly: true,
     sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
+    secure: true,
     path: '/',
     maxAge,
   });
