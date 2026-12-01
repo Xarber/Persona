@@ -15,7 +15,6 @@ import {
   Copy,
   RefreshCw,
   Check,
-  LogOut,
   ChevronRight,
   Search,
   ExternalLink,
@@ -40,9 +39,6 @@ export function SettingsPage({
     [dev, setDev] = useState(false),
     [error, setError] = useState(''),
     [analytics, setAnalytics] = useState(false),
-    [sessions, setSessions] = useState<
-      { id: string; label: string; created_at: string; current: boolean }[]
-    >([]),
     [update, setUpdate] = useState<Record<string, unknown> | null>(null),
     [checking, setChecking] = useState(false),
     [auto, setAuto] = useState(preferences.getItem('persona-auto-update') !== 'false'),
@@ -57,9 +53,6 @@ export function SettingsPage({
     if (workspace.user) {
       api<{ analytics: boolean }>('/preferences')
         .then((p) => setAnalytics(p.analytics))
-        .catch((e) => setError(e.message));
-      api<typeof sessions>('/auth/sessions')
-        .then(setSessions)
         .catch((e) => setError(e.message));
     }
   }, []);
@@ -162,23 +155,14 @@ export function SettingsPage({
           {tab === 'general' ? (
             <>
               <h2>A workspace of your own.</h2>
-              {workspace.user && <XCenterAccount key={workspace.user.id} workspace={workspace} />}
+              {workspace.user && (
+                <XCenterAccount key={workspace.user.id} workspace={workspace} onLogout={onLogout} />
+              )}
               <p className="muted">
                 <a href="/source.zip" download>
                   Download this build’s Corresponding Source (AGPL-3.0-only)
                 </a>
               </p>
-              <div className="setting-row">
-                <div>
-                  <strong>Workspace</strong>
-                  <p>
-                    {workspace.user
-                      ? workspace.user.name || workspace.user.email || 'X-Center ID'
-                      : 'Local workspace · stored on this device'}
-                  </p>
-                </div>
-                <span className="tiny-badge">{workspace.user ? 'Connected' : 'Local'}</span>
-              </div>
               <div className="setting-row">
                 <div>
                   <strong>Appearance</strong>
@@ -202,48 +186,6 @@ export function SettingsPage({
                   <option value="dark">Dark</option>
                 </select>
               </div>
-              {workspace.user && (
-                <>
-                  <h3>Active sessions</h3>
-                  {sessions.map((s) => (
-                    <div className="session-row" key={s.id}>
-                      <div>
-                        <strong>{s.current ? 'This browser' : s.label.slice(0, 60)}</strong>
-                        <small>{new Date(s.created_at).toLocaleString()}</small>
-                      </div>
-                      {!s.current && (
-                        <button
-                          className="secondary"
-                          onClick={async () => {
-                            try {
-                              await api(`/auth/sessions/${s.id}`, 'DELETE');
-                              setSessions(sessions.filter((i) => i.id !== s.id));
-                            } catch (e) {
-                              setError((e as Error).message);
-                            }
-                          }}
-                        >
-                          Revoke
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <button
-                    className="secondary"
-                    onClick={async () => {
-                      try {
-                        await api('/auth/logout', 'POST', {});
-                        onLogout();
-                      } catch (e) {
-                        setError((e as Error).message);
-                      }
-                    }}
-                  >
-                    <LogOut size={15} />
-                    Sign out
-                  </button>
-                </>
-              )}
             </>
           ) : tab === 'privacy' ? (
             <>

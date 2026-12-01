@@ -305,7 +305,10 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
                 persona<span className="brand-dot">.</span>
               </span>
             </a>
-            <button className="workspace-switch" onClick={() => setAuth(true)}>
+            <button
+              className="workspace-switch"
+              onClick={() => (user ? setView('settings') : setAuth(true))}
+            >
               <span className="avatar">
                 {(user?.name || user?.email || 'You')[0].toUpperCase()}
               </span>
@@ -365,10 +368,12 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
                 <Settings size={17} />
                 Settings
               </button>
-              <button onClick={() => setAuth(true)}>
-                <LogIn size={17} />
-                {user ? 'Account & sessions' : 'Sign in'}
-              </button>
+              {!user && (
+                <button onClick={() => setAuth(true)}>
+                  <LogIn size={17} />
+                  Sign in
+                </button>
+              )}
               <span className="openrecode">
                 PART OF <b>OpenRecode ↗</b>
               </span>
@@ -714,7 +719,7 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
           </button>
         </Modal>
       )}
-      {auth && <AuthModal user={user} onClose={() => setAuth(false)} />}
+      {auth && !user && <AuthModal onClose={() => setAuth(false)} />}
       {toast && (
         <div className="toast" role="status">
           <Check size={16} />
@@ -757,44 +762,34 @@ function App({ onShowLanding }: { onShowLanding: () => void }) {
     </>
   );
 }
-function AuthModal({ user, onClose }: { user: User | null; onClose: () => void }) {
+function AuthModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return (
-    <Modal title={user ? 'Your connected workspace' : 'Sign in'} onClose={onClose}>
-      {user ? (
-        <>
-          <p className="modal-intro">{user.name || user.email || 'X-Center ID'}</p>
-          <p className="muted">Manage sessions, privacy, and data export in Settings.</p>
-          <button className="primary" onClick={onClose}>
-            Back to making
-          </button>
-        </>
-      ) : (
-        <div className="auth-form">
-          <p className="modal-intro">Sign in to manage and publish your websites.</p>
-          <ErrorBox error={error} />
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={async () => {
-              setError('');
-              setBusy(true);
-              try {
-                const { url } = await api<{ url: string }>('/xcenter/sign-in', 'POST');
-                location.assign(url);
-              } catch (error) {
-                setError((error as Error).message);
-                setBusy(false);
-              }
-            }}
-          >
-            <LogIn size={16} />
-            {busy ? 'Opening X-Center ID…' : 'Sign in with X-Center ID'}
-          </button>
-          <p className="fine-print">Local drafts stay on this device when you sign in.</p>
-        </div>
-      )}
+    <Modal title="Sign in" onClose={onClose}>
+      <div className="auth-form">
+        <p className="modal-intro">Sign in to manage and publish your websites.</p>
+        <ErrorBox error={error} />
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={async () => {
+            setError('');
+            setBusy(true);
+            try {
+              const { url } = await api<{ url: string }>('/xcenter/sign-in', 'POST');
+              location.assign(url);
+            } catch (error) {
+              setError((error as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          <LogIn size={16} />
+          {busy ? 'Opening X-Center ID…' : 'Sign in with X-Center ID'}
+        </button>
+        <p className="fine-print">Local drafts stay on this device when you sign in.</p>
+      </div>
     </Modal>
   );
 }

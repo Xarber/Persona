@@ -35,6 +35,10 @@ An unavailable profile leaves the saved display name and account link usable.
 
 ## Settings, portfolios and files
 
+Use **Manage account & data** on the managed account card to access sync,
+export to Files, inspect or revoke Persona browser sessions, and sign out.
+The workspace shortcut opens Settings for signed-in users.
+
 - **Settings sync** saves or restores appearance and automatic update checking.
   The user selects the direction and confirms replacement of an existing copy.
 - **Portfolio copies** store private portfolio documents. The provider checks the

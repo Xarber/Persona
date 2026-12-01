@@ -381,3 +381,50 @@ test('page order updates navigation, supports undo and survives reopening', asyn
     page.frameLocator('[title="Portfolio canvas"]').locator('.desktop-nav [aria-current=page]'),
   ).toHaveText('Home');
 });
+
+test('uses one managed account card for signed-in identity, sessions and sync', async ({
+  page,
+}) => {
+  const profile = {
+    name: 'Test portfolio owner',
+    username: 'test-portfolio-owner',
+    picture: null,
+  };
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ json: { id: 'managed-browser-fixture', ...profile } }),
+  );
+  await page.route('**/api/xcenter/config', (route) =>
+    route.fulfill({ json: { enabled: true, clientId: 'managed-browser-fixture' } }),
+  );
+  await page.route('**/api/xcenter/account', (route) => route.fulfill({ json: profile }));
+  await page.route('**/api/preferences', (route) => route.fulfill({ json: { analytics: false } }));
+  await page.route('**/api/websites', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/auth/sessions', (route) =>
+    route.fulfill({
+      json: [{ id: 'current', label: 'Chrome', current: true, created_at: '2026-12-01T12:00:00Z' }],
+    }),
+  );
+  let signedOut = false;
+  await page.route('**/api/auth/logout', (route) => {
+    signedOut = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const account = page.locator('xcenter-account-overview');
+  await expect(account).toHaveCount(1);
+  await expect(account.getByText('@test-portfolio-owner', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account & sessions', exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeHidden();
+  await account.getByRole('button', { name: 'Manage account & data →' }).click();
+  const dialog = account.getByRole('dialog');
+  await expect(account.getByRole('button', { name: 'Save settings' })).toBeVisible();
+  await account.getByText('Active Persona sessions', { exact: true }).click();
+  await expect(account.getByText('This browser', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(account).toHaveCount(0);
+  expect(signedOut).toBe(true);
+});
