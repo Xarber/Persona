@@ -9,8 +9,8 @@ Every private route verifies an HttpOnly session and row ownership. Every mutati
 | GET | `/api/health`, `/api/config` | Version/commit/schema and non-secret public configuration |
 | POST | `/api/xcenter/sign-in`, `/api/xcenter/link` | Start X-Center ID sign-in or migrate an active legacy session. Returns the provider URL. |
 | GET | `/api/account/callback` | Complete the browser-bound X-Center ID request and set a Persona session. |
-| GET | `/api/auth/me`, `/api/auth/sessions` | Workspace owner ID, display name and own sessions |
-| POST/DELETE | `/api/auth/logout`, `/api/auth/sessions/:id` | Revoke current/own session |
+| GET | `/api/auth/me`, `/api/auth/sessions` | Workspace owner ID, display name and own sessions. Opted-in sessions renew on authenticated activity. |
+| POST/DELETE | `/api/auth/logout`, `/api/auth/sessions/:id` | Revoke current/own session. Logout is idempotent and can clear an expired session cookie. |
 | GET/POST | `/api/websites` | List own sites; create `{name,template,person?,document?}` |
 | GET/PATCH/DELETE | `/api/websites/:id` | PATCH `{version,document?,archived?}`; DELETE `{confirm: exactName}` |
 | GET | `/api/websites/:id/revisions`, `/:revision` | Revision list or validated document |

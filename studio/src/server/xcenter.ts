@@ -10,6 +10,7 @@ import { query, run, transaction, type Db } from './db';
 import { ApiError, ownSite, type SiteRow } from './app';
 import { parseDocument } from '../shared/schema';
 import { staticArchive } from './publisher';
+import { createGrantValidator, persistentSessionMs, type SessionGrant } from './xcenter-session';
 
 const cookieName = 'persona_xcenter_flow';
 const callbackPath = '/api/account/callback';
@@ -32,7 +33,6 @@ export async function hasRecentXCenterSession(db: Db, req: AuthRequest) {
   return Boolean(session);
 }
 
-type Grant = { accessToken: string; expiresAt: number; scopes: string[] };
 type Flow = { login: LoginTransaction; link?: { sessionId: string; userId: string } };
 type Link = { subject: string; display_name: string; user_id: string };
 
@@ -40,12 +40,13 @@ function cookie(req: Request) {
   return req.headers.cookie?.match(/(?:^|;\s*)persona_xcenter_flow=([a-f0-9]{64})(?:;|$)/)?.[1];
 }
 
-export function grantFromTokens(tokens: Tokens): Grant {
+export function grantFromTokens(tokens: Tokens): SessionGrant {
   const seconds = tokens.expires_in;
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0)
     throw new Error('The account provider did not return a valid session expiry.');
   return {
     accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
     expiresAt: Date.now() + seconds * 1000,
     scopes: tokens.scope?.split(/\s+/).filter(Boolean) ?? [],
   };
@@ -75,7 +76,7 @@ export function installXCenter(
     path: callbackPath,
   };
 
-  function seal(value: Grant, owner: string) {
+  function seal(value: SessionGrant, owner: string) {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from(owner));
@@ -85,7 +86,7 @@ export function installXCenter(
     ]);
     return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64');
   }
-  function unseal(value: string, owner: string): Grant {
+  function unseal(value: string, owner: string): SessionGrant {
     const data = Buffer.from(value, 'base64');
     const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
     decipher.setAAD(Buffer.from(owner));
@@ -100,30 +101,31 @@ export function installXCenter(
       clientId,
       clientSecret,
       redirectUri: callback,
-      scopes: ['openid', 'profile', 'app_data', 'files_write'],
+      scopes: ['openid', 'profile', 'app_data', 'files_write', 'offline_access'],
     });
 
   async function link(userId: string) {
     return (await query<Link>('SELECT * FROM xcenter_links WHERE user_id=?', [userId]))[0];
   }
-  async function userClient(req: AuthRequest, scope: string) {
-    const [saved] = await query<{ grant: string }>(
-      'SELECT grant FROM xcenter_session_grants WHERE session_id=?',
-      [req.sessionId],
-    );
-    if (!saved) throw new ApiError(401, 'Sign in with X-Center ID to access sync and Files.');
-    const grant = unseal(saved.grant, `${req.userId}:${req.sessionId}`);
-    if (grant.expiresAt <= Date.now())
-      throw new ApiError(401, 'Sign in again with X-Center ID to renew access.');
-    if (!grant.scopes.includes(scope))
+  function userClient(req: AuthRequest, scope: string) {
+    const access = req.xcenterAccess;
+    if (!access) throw new ApiError(401, 'Sign in with X-Center ID to access sync and Files.');
+    if (!access.scopes.includes(scope))
       throw new ApiError(403, 'Sign in again with X-Center ID and allow the requested access.');
-    return createUserClient({ clientId: clientId!, getAccessToken: () => grant.accessToken });
+    return createUserClient({ clientId: clientId!, getAccessToken: () => access.accessToken });
   }
 
   app.get('/api/xcenter/config', (_req, res) =>
     res.json({ enabled, clientId: enabled ? clientId : null }),
   );
   if (!enabled) {
+    app.locals.validateXCenterSession = async (id: string) => {
+      const [grant] = await query(
+        'SELECT session_id FROM xcenter_session_grants WHERE session_id=?',
+        [id],
+      );
+      if (grant) throw new ApiError(503, 'X-Center ID is temporarily unavailable.');
+    };
     app.post('/api/xcenter/sign-in', () => {
       throw new ApiError(
         503,
@@ -133,6 +135,11 @@ export function installXCenter(
     return;
   }
 
+  app.locals.validateXCenterSession = createGrantValidator({
+    seal,
+    unseal,
+    refresh: async (token) => (await oidc()).refresh(token),
+  });
   app.get('/api/xcenter/account', auth, async (req, res) => {
     const current = await link((req as Request & { userId: string }).userId);
     res.json({ name: current?.display_name || null });
@@ -230,7 +237,8 @@ export function installXCenter(
         return { userId };
       });
       if (!result.userId) return res.redirect(303, `/?xcenter=${result.status}`);
-      await newSession(result.userId, req, res, grant.expiresAt - Date.now(), (sessionId) =>
+      const maxAge = grant.refreshToken ? persistentSessionMs : grant.expiresAt - Date.now();
+      await newSession(result.userId, req, res, maxAge, (sessionId) =>
         seal(grant, `${result.userId}:${sessionId}`),
       );
       res.redirect(303, '/?xcenter=connected');
@@ -240,7 +248,7 @@ export function installXCenter(
   });
   const owner = (req: Request) => (req as Request & { userId: string }).userId;
   app.get('/api/xcenter/settings', auth, async (req, res) => {
-    const user = await userClient(req, 'app_data');
+    const user = userClient(req, 'app_data');
     try {
       const record = await user.records.get('settings', 'studio', timeout());
       res.json({ revision: record.revision, settings: settings.parse(record.data) });
@@ -252,7 +260,7 @@ export function installXCenter(
   });
   app.put('/api/xcenter/settings', auth, async (req, res) => {
     const input = z.object({ revision, settings }).parse(req.body);
-    const user = await userClient(req, 'app_data');
+    const user = userClient(req, 'app_data');
     res.json(
       await user.records.put(
         'settings',
@@ -264,7 +272,7 @@ export function installXCenter(
   });
   app.get('/api/xcenter/portfolios', auth, async (req, res) => {
     const cursor = z.string().max(500).optional().parse(req.query.cursor);
-    const user = await userClient(req, 'app_data');
+    const user = userClient(req, 'app_data');
     const page = await user.records.list('portfolios', { ...timeout(), cursor });
     res.json({
       portfolios: page.records.flatMap((record) => {
@@ -277,7 +285,7 @@ export function installXCenter(
   });
   app.get('/api/xcenter/portfolios/:id', auth, async (req, res) => {
     const id = z.uuid().parse(req.params.id);
-    const user = await userClient(req, 'app_data');
+    const user = userClient(req, 'app_data');
     try {
       const record = await user.records.get('portfolios', id, timeout());
       res.json({ revision: record.revision, document: parseDocument(record.data) });
@@ -291,7 +299,7 @@ export function installXCenter(
     const version = z.object({ revision }).parse(req.body).revision;
     const site = await ownSite(owner(req), String(req.params.id));
     const document = parseDocument(JSON.parse(site.document));
-    const user = await userClient(req, 'app_data');
+    const user = userClient(req, 'app_data');
     res.json(
       await user.records.put(
         'portfolios',
@@ -302,7 +310,7 @@ export function installXCenter(
     );
   });
   app.post('/api/xcenter/exports/:id', auth, async (req, res) => {
-    const user = await userClient(req, 'files_write');
+    const user = userClient(req, 'files_write');
     const site = await ownSite(owner(req), String(req.params.id));
     const format = z.enum(['static', 'project']).parse(req.body?.format);
     const zip =

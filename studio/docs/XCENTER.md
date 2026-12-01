@@ -39,6 +39,12 @@ The public appliance profile is `infra/xcenter-appliance.compose.yaml`. It runs 
 
 Set `BUILD_COMMIT` to the checked-out SHA. `PERSONA_APP_ORIGIN` and `PERSONA_PUBLIC_ORIGIN` override the two configured HTTPS origins. Browser API calls use the editor origin automatically. The Docker build compiles out the developer entry point using `PERSONA_HOSTED=true`. This profile also disables custom domain creation because the shared Nginx ingress only routes the two configured hosts. The standalone Caddy profile retains its separate domain workflow.
 
+For isolated staging set `PERSONA_APP_PORT`, `PERSONA_PUBLIC_PORT`, and
+`PERSONA_DATA_DIR` under a separate Compose project. Set `PERSONA_DEPLOYMENT_ENV=staging`.
+Leave both listeners on loopback. Keep the existing public origin in the
+candidate when testing authorization start for the registered callback. Browser
+consent and exchange require the public route to reach that candidate.
+
 Build the candidate from an archived commit under `/srv/xcenter/apps/persona/releases/<sha>/`. Validate both loopback listeners before installing `infra/xcenter-nginx.conf` in the appliance's existing vhost include directory. Use `nginx -t` before a graceful reload. Keep the previous image and a consistent data backup for upgrades. To withdraw the initial deployment, remove the Persona-only vhost, validate/reload Nginx, and stop the Persona Compose project while retaining its data.
 
 ## Deployment verification — 14 November 2026

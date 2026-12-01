@@ -16,7 +16,7 @@ import { query, run, transaction } from './db';
 import { checkUpdates } from './updates';
 import { installXCenter, hasRecentXCenterSession } from './xcenter';
 import { XCenterError } from '@xcenter-id/client';
-import { auth, type AuthRequest } from './auth';
+import { auth, cookieToken, sessionCookie, tokenHash, type AuthRequest } from './auth';
 import {
   AssetAccessError,
   artifacts,
@@ -192,10 +192,10 @@ export function createApp() {
   );
   app.post(
     '/api/auth/logout',
-    auth,
     endpoint(async (req, res) => {
-      await run('DELETE FROM sessions WHERE id=?', [req.sessionId]);
-      res.clearCookie('persona_session', { path: '/' });
+      const token = cookieToken(req);
+      if (token) await run('DELETE FROM sessions WHERE id=?', [tokenHash(token)]);
+      res.clearCookie('persona_session', sessionCookie);
       res.json({ ok: true });
     }),
   );
@@ -977,7 +977,7 @@ export function createApp() {
         await tx.run('DELETE FROM auth_tokens WHERE user_id=?', [req.userId]);
         await tx.run('DELETE FROM users WHERE id=?', [req.userId]);
       });
-      res.clearCookie('persona_session', { path: '/' });
+      res.clearCookie('persona_session', sessionCookie);
       res.json({ ok: true });
     }),
   );

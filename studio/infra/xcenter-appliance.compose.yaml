@@ -10,8 +10,8 @@ services:
         PERSONA_HOSTED: 'true'
     restart: unless-stopped
     ports:
-      - '127.0.0.1:18130:3100'
-      - '127.0.0.1:18131:3101'
+      - '127.0.0.1:${PERSONA_APP_PORT:-18130}:3100'
+      - '127.0.0.1:${PERSONA_PUBLIC_PORT:-18131}:3101'
     environment:
       APP_ORIGIN: ${PERSONA_APP_ORIGIN:-https://persona.xcenter.it}
       PUBLIC_ORIGIN: ${PERSONA_PUBLIC_ORIGIN:-https://persona-sites.xcenter.it}
@@ -24,9 +24,9 @@ services:
       XCENTER_REDIRECT_URI: ${XCENTER_REDIRECT_URI:-}
       PERSONA_XCENTER_STORAGE_KEY: ${PERSONA_XCENTER_STORAGE_KEY:-}
       XCENTER_DATABASE_KEY: ${XCENTER_DATABASE_KEY:-}
-      PERSONA_DEPLOYMENT_ENV: production
+      PERSONA_DEPLOYMENT_ENV: ${PERSONA_DEPLOYMENT_ENV:-production}
     volumes:
-      - /srv/xcenter/data/persona:/data
+      - ${PERSONA_DATA_DIR:-/srv/xcenter/data/persona}:/data
     read_only: true
     tmpfs: ['/tmp:size=32m']
     mem_limit: 384m

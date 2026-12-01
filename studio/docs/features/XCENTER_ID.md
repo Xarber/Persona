@@ -63,9 +63,13 @@ the identity. Persona stores a short-lived transaction and consumes it once.
 A protected callback cookie binds the flow to the initiating browser. Migration
 also requires the original unexpired Persona session. Each Persona session has a separately encrypted provider grant. Browsers using
 the same account retain their own consent. Browser JavaScript receives no
-provider tokens. Renew short-lived access by signing in again. Signing out or
-revoking a browser session also deletes its saved grant and preserves the
-workspace association. Persona does not expose a disconnect or identity-change
+provider tokens. X-Center ID presents the Stay signed in option. A returned
+refresh token permits a Persona session of up to 14 days. Otherwise the session
+ends when its access token expires. Persona uses the managed SDK to renew on
+authenticated activity near expiry. The encrypted token is replaced atomically.
+A rejected refresh or lost reply ends that browser session without a retry.
+Signing out or revoking a browser session deletes its saved grant and preserves
+the workspace association. Persona does not expose a disconnect or identity-change
 operation. Workspace deletion requires a recent X-Center session and explicit
 confirmation. X-Center ID itself and any saved files remain in the provider.
 

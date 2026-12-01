@@ -10,17 +10,20 @@ import { seedSession } from './session-fixture';
 
 const provider = vi.hoisted(() => ({
   complete: vi.fn(),
+  refresh: vi.fn(),
   get: vi.fn(),
   put: vi.fn(),
   upload: vi.fn(),
 }));
-vi.mock('@xcenter-id/server', () => ({
+vi.mock('@xcenter-id/server', async (original) => ({
+  ...(await original<typeof import('@xcenter-id/server')>()),
   createXCenterOIDC: async () => ({
     begin: async () => ({
       url: new URL('https://id.xcenter.it/auth'),
       transaction: { state: 'test-state', expiresAt: Date.now() + 60_000 },
     }),
     complete: provider.complete,
+    refresh: provider.refresh,
   }),
 }));
 vi.mock('@xcenter-id/client', async (original) => ({
@@ -191,4 +194,62 @@ it('provisions once by provider subject and keeps equal display names isolated',
   expect(await signIn('second-subject')).toBe(a);
   expect(await signIn('third-subject')).not.toBe(a);
   expect(await counts()).toHaveLength(3);
+});
+
+it('renews a consented session once across concurrent account requests and retains its sibling', async () => {
+  provider.complete.mockResolvedValue({
+    identity: { sub: 'refresh-owner', name: 'Refresh account' },
+    tokens: {
+      access_token: 'nearly-expired',
+      refresh_token: 'original-rotation-token',
+      expires_in: 3,
+      scope: 'openid app_data files_write',
+    },
+  });
+  const session = cookie(await finish(await begin()), 'persona_session=');
+  provider.complete.mockResolvedValue({
+    identity: { sub: 'refresh-owner', name: 'Refresh account' },
+    tokens: { access_token: 'second-browser-access', expires_in: 900, scope: 'openid app_data' },
+  });
+  const short = cookie(await finish(await begin()), 'persona_session=');
+  provider.refresh.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return {
+      access_token: 'fresh-access',
+      refresh_token: 'rotated-token',
+      expires_in: 900,
+      scope: 'openid',
+    };
+  });
+
+  await Promise.all([
+    request(app).get('/api/auth/me').set('Cookie', session).expect(200),
+    request(app).get('/api/auth/sessions').set('Cookie', session).expect(200),
+  ]);
+  expect(provider.refresh).toHaveBeenCalledExactlyOnceWith('original-rotation-token');
+  await request(app).get('/api/xcenter/settings').set('Cookie', session).expect(403);
+  provider.get.mockResolvedValueOnce({
+    revision: 1,
+    data: { appearance: 'light', autoUpdate: true },
+  });
+  await request(app).get('/api/xcenter/settings').set('Cookie', short).expect(200);
+});
+
+it('ends a session after a lost refresh reply and does not retry the consumed token', async () => {
+  provider.complete.mockResolvedValue({
+    identity: { sub: 'lost-refresh-owner', name: 'Lost response account' },
+    tokens: {
+      access_token: 'stale-access',
+      refresh_token: 'lost-response-token',
+      expires_in: 3,
+      scope: 'openid',
+    },
+  });
+  const session = cookie(await finish(await begin()), 'persona_session=');
+  provider.refresh.mockClear();
+  provider.refresh.mockRejectedValueOnce(new Error('Connection interrupted'));
+  await request(app).get('/api/auth/me').set('Cookie', session).expect(401);
+  await request(app).get('/api/auth/me').set('Cookie', session).expect(401);
+  expect(provider.refresh).toHaveBeenCalledExactlyOnceWith('lost-response-token');
+  await request(app).post('/api/auth/logout').set(csrf).set('Cookie', session).expect(200);
 });

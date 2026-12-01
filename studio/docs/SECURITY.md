@@ -44,8 +44,11 @@ transaction once. Legacy migration requires the initiating session, revokes olde
 and keeps ownership on the same workspace ID. Unique provider subjects and a
 provisioning hold for unresolved legacy workspaces prevent duplicate identities.
 AES-256-GCM binds short-lived saved access tokens to the Persona owner ID
-and browser session ID. Revocation or session expiry removes the corresponding
-saved grant.
+and browser session ID. For opted-in sessions, Persona claims refresh with a
+conditional database update before exchanging the token. A worker interruption
+or ambiguous provider error cannot cause the old token to be replayed. A
+completed refresh updates the grant only while the same session remains active.
+Revocation and session expiry remove the corresponding saved grant.
 Revocation and consent are enforced by X-Center ID. The Persona proxy suppresses
 callback access logging. Deployment validation must check that any other proxy
 also omits callback query strings. See [the integration guide](features/XCENTER_ID.md)

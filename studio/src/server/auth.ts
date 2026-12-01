@@ -12,7 +12,20 @@ export function cookieToken(req: Request) {
     ?.split('=')[1];
   return cookie || '';
 }
-export type AuthRequest = Request & { userId?: string; sessionId?: string };
+export type SessionAccess = { accessToken: string; scopes: string[] };
+export type ValidateSession = (id: string, userId: string) => Promise<SessionAccess | undefined>;
+export type AuthRequest = Request & {
+  userId?: string;
+  sessionId?: string;
+  xcenterAccess?: SessionAccess;
+};
+export const sessionCookie = {
+  httpOnly: true,
+  secure: true,
+  sameSite: 'strict' as const,
+  path: '/',
+};
+
 export async function auth(req: AuthRequest, res: Response, next: NextFunction) {
   const token = cookieToken(req);
   if (!token) return res.status(401).json({ error: 'Sign in to continue.' });
@@ -21,6 +34,8 @@ export async function auth(req: AuthRequest, res: Response, next: NextFunction) 
     [tokenHash(token), new Date().toISOString()],
   );
   if (!rows[0]) return res.status(401).json({ error: 'Session expired. Sign in again.' });
+  const validate: ValidateSession | undefined = req.app.locals.validateXCenterSession;
+  if (validate) req.xcenterAccess = await validate(rows[0].id, rows[0].user_id);
   req.userId = rows[0].user_id;
   req.sessionId = rows[0].id;
   next();
@@ -51,10 +66,7 @@ export async function newSession(
     ]);
   });
   res.cookie('persona_session', token, {
-    httpOnly: true,
-    sameSite: 'strict',
-    secure: true,
-    path: '/',
+    ...sessionCookie,
     maxAge,
   });
 }
