@@ -76,3 +76,19 @@ window, scheduled to reset at 22:30 CET on 30 November. The weekly window had
   still serves `998b4eb` and the callback returns 404. Stage only when §8
   permits it. Keep the other outstanding queue entries and the unrelated four
   screenshot modifications.
+
+## 1 December 2026 deployment and usage checkpoint
+
+- PERSONA-003 and PERSONA-008: deployed `806022e` with X-Center ID as the only
+  hosted provider. Restored the rollback backup into isolation and checked data
+  integrity. The public browser and account-route checks passed. See the
+  [verification report](reports/compliance/persona-2026-12-01.md).
+- PERSONA-009: fix the signed-in profile username and photo reported by the
+  user. `451b3b2` passed local account tests. Resume by checking the appliance
+  rollout exit file and public health revision, then verify the signed-in
+  Settings card and avatar. Root free space was approximately 1.4 GB after
+  retiring the obsolete candidate image. Preserve both working rollback images.
+- PERSONA-007: hosted renewal, sync, global Files and service-owned records
+  still need account-level verification. The service key is absent.
+- UADS §0 checkpoint at 3% remaining in the five-hour window, resetting
+  2 December at 02:54 CET. The weekly window was ignored at the user's request.
