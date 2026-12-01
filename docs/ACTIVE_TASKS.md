@@ -84,9 +84,9 @@ window, scheduled to reset at 22:30 CET on 30 November. The weekly window had
   integrity. The public browser and account-route checks passed. See the
   [verification report](reports/compliance/persona-2026-12-01.md).
 - PERSONA-009: fix the signed-in profile username and photo reported by the
-  user. `451b3b2` passed local account tests. Resume by checking the appliance
-  rollout exit file and public health revision, then verify the signed-in
-  Settings card and avatar. Root free space was approximately 1.4 GB after
+  user. `451b3b2` passed local account tests and deployed successfully. Public health returned
+  the exact revision and the avatar route required a session. Resume by
+  verifying the signed-in Settings card and avatar. Root free space was approximately 1.4 GB after
   retiring the obsolete candidate image. Preserve both working rollback images.
 - PERSONA-007: hosted renewal, sync, global Files and service-owned records
   still need account-level verification. The service key is absent.
