@@ -6,6 +6,7 @@ import { preferences } from '../preferences';
 import type { SiteDocument, Website } from '../../shared/schema';
 
 type Config = { enabled: boolean; clientId: string };
+type AccountProfile = { name: string | null; username: string | null; picture: string | null };
 type CloudSettings = {
   revision: number;
   settings: { appearance: 'system' | 'light' | 'dark'; autoUpdate: boolean } | null;
@@ -13,7 +14,7 @@ type CloudSettings = {
 
 export function XCenterAccount({ workspace }: { workspace: Workspace }) {
   const [config, setConfig] = useState<Config>();
-  const [name, setName] = useState<string | null>(null);
+  const [profile, setProfile] = useState<AccountProfile>();
   const [sites, setSites] = useState<Website[]>([]);
   const [siteId, setSiteId] = useState('');
   const [cloudPortfolios, setCloudPortfolios] = useState<{ id: string; name: string }[]>([]);
@@ -30,11 +31,11 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
       if (!config.enabled || !active) return;
       await import('@xcenter-id/web');
       const [account, sites] = await Promise.all([
-        api<{ name: string | null }>('/xcenter/account'),
+        api<AccountProfile>('/xcenter/account'),
         workspace.list(),
       ]);
       if (!active) return;
-      setName(account.name);
+      setProfile(account);
       setSites(sites);
       setSiteId(sites[0]?.id ?? '');
       setConfig(config);
@@ -45,9 +46,13 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
   }, [workspace]);
 
   useEffect(() => {
-    if (!config || !card.current) return;
-    card.current.profile = name ? { name, username: '' } : null;
-  }, [config, name]);
+    if (!card.current || !profile?.username) return;
+    card.current.profile = {
+      name: profile.name || profile.username,
+      username: profile.username,
+      picture: profile.picture || undefined,
+    };
+  }, [profile]);
 
   async function perform(action: () => Promise<string>) {
     setBusy(true);
@@ -60,11 +65,19 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
     }
   }
 
-  if (!config) return null;
+  if (!config || !profile) return null;
   return (
     <section aria-label="X-Center ID">
-      {name ? (
+      {profile.username ? (
         createElement('xcenter-account-overview', { ref: card, 'client-id': config.clientId })
+      ) : profile.name ? (
+        <div className="setting-row">
+          <div>
+            <strong>{profile.name}</strong>
+            <p>X-Center ID</p>
+          </div>
+          <a href="https://id.xcenter.it/dashboard">Manage account</a>
+        </div>
       ) : (
         <div className="setting-row">
           <div>
@@ -91,7 +104,7 @@ export function XCenterAccount({ workspace }: { workspace: Workspace }) {
           </button>
         </div>
       )}
-      {name && (
+      {profile.name && (
         <>
           <div className="setting-row">
             <div>

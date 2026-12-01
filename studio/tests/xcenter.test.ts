@@ -11,6 +11,8 @@ import { seedSession } from './session-fixture';
 const provider = vi.hoisted(() => ({
   complete: vi.fn(),
   refresh: vi.fn(),
+  userInfo: vi.fn(),
+  avatar: vi.fn(),
   get: vi.fn(),
   put: vi.fn(),
   upload: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock('@xcenter-id/client', async (original) => ({
   ...(await original<typeof import('@xcenter-id/client')>()),
   createUserClient: () => ({
     records: { get: provider.get, put: provider.put },
+    userInfo: provider.userInfo,
+    avatar: provider.avatar,
     files: { upload: provider.upload },
   }),
 }));
@@ -127,6 +131,41 @@ it('migrates a legacy workspace in place and prevents new identities until migra
   expect(await counts()).toHaveLength(1);
   expect(await db.query('SELECT grant FROM xcenter_links')).toEqual([{ grant: '' }]);
   await request(app).post('/api/xcenter/link').set(csrf).set('Cookie', session).expect(409);
+  provider.userInfo.mockResolvedValueOnce({
+    sub: 'test-subject',
+    name: 'Updated display name',
+    preferred_username: 'studio-owner',
+    picture: 'https://id.xcenter.it/v1/profile/avatar',
+  });
+  await request(app).get('/api/xcenter/account').set('Cookie', session).expect(200, {
+    name: 'Updated display name',
+    username: 'studio-owner',
+    picture: '/api/xcenter/account/avatar',
+  });
+  provider.userInfo.mockResolvedValueOnce({ sub: 'other', preferred_username: 'private' });
+  await request(app).get('/api/xcenter/account').set('Cookie', session).expect(200, {
+    name: 'Studio owner',
+    username: null,
+    picture: null,
+  });
+  await request(app).get('/api/xcenter/account/avatar').expect(401);
+  provider.avatar.mockResolvedValueOnce(
+    new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
+      headers: { 'Content-Type': 'image/jpeg' },
+    }),
+  );
+  await request(app)
+    .get('/api/xcenter/account/avatar')
+    .set('Cookie', session)
+    .expect(200)
+    .expect('Content-Type', /image\/jpeg/)
+    .expect('Cache-Control', 'no-store');
+  provider.avatar.mockResolvedValueOnce(
+    new Response('<p>Unexpected</p>', {
+      headers: { 'Content-Type': 'text/html' },
+    }),
+  );
+  await request(app).get('/api/xcenter/account/avatar').set('Cookie', session).expect(502);
   await request(app).delete('/api/xcenter/account').set(csrf).set('Cookie', session).expect(404);
 
   provider.put.mockResolvedValue({ revision: 3 });

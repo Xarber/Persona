@@ -25,6 +25,14 @@ created while unresolved legacy owners remain, so an older workspace cannot be
 silently duplicated. `REGISTRATION_OPEN=false` also disables new workspaces and
 still permits sign-in to an existing mapped workspace.
 
+## Profile
+
+Settings reads the signed-in user's name and username from X-Center ID. The
+backend checks that the returned subject matches the linked workspace owner.
+Photos are served through an authenticated, non-cacheable JPEG endpoint. The
+browser gets a same-origin URL and the backend keeps the issuer token private.
+An unavailable profile leaves the saved display name and account link usable.
+
 ## Settings, portfolios and files
 
 - **Settings sync** saves or restores appearance and automatic update checking.

@@ -140,9 +140,44 @@ export function installXCenter(
     unseal,
     refresh: async (token) => (await oidc()).refresh(token),
   });
-  app.get('/api/xcenter/account', auth, async (req, res) => {
-    const current = await link((req as Request & { userId: string }).userId);
-    res.json({ name: current?.display_name || null });
+  app.get('/api/xcenter/account', auth, async (req: AuthRequest, res) => {
+    const linked = await link(req.userId!);
+    if (!linked) return res.json({ name: null, username: null, picture: null });
+    const details = { name: linked.display_name, username: null, picture: null };
+    if (!req.xcenterAccess) return res.json(details);
+    try {
+      const current = await userClient(req, 'openid').userInfo(timeout());
+      if (current.sub !== linked.subject) return res.json(details);
+      res.json({
+        name: current.name?.trim().slice(0, 100) || details.name,
+        username: current.preferred_username?.trim().slice(0, 100) || null,
+        picture: current.picture ? '/api/xcenter/account/avatar' : null,
+      });
+    } catch {
+      res.json(details);
+    }
+  });
+  app.get('/api/xcenter/account/avatar', auth, async (req: AuthRequest, res) => {
+    const photo = await userClient(req, 'openid').avatar(timeout());
+    const limit = 2 * 1024 * 1024;
+    if (!photo.body || photo.headers.get('content-type')?.split(';')[0] !== 'image/jpeg') {
+      await photo.body?.cancel();
+      throw new ApiError(502, 'X-Center ID did not return a profile photo.');
+    }
+    const reader = photo.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > limit) {
+        await reader.cancel();
+        throw new ApiError(502, 'The X-Center ID profile photo is too large.');
+      }
+      chunks.push(value);
+    }
+    res.type('image/jpeg').send(Buffer.concat(chunks, length));
   });
   async function start(res: Response, link?: Flow['link']) {
     const handle = randomBytes(32).toString('hex');
